@@ -54,16 +54,16 @@ data class VillageProgress(
     }
 
     companion object {
-        /** Example values taken from the village mockup (village_preview.png): Lv. 5, 320 / 500. */
-        val Sample = VillageProgress(level = 5, affinity = 320, leaves = 1250)
+        /** Example values for the village screen: Lv. 5, 700 / 1100, 1,250 leaves. */
+        val Sample = VillageProgress(level = 5, affinity = 700, leaves = 1250)
     }
 }
 
 /**
- * Cumulative affinity needed to finish [level]. Lv. 1 needs 100, Lv. 5 needs 500 (matches the mockup).
- * Placeholder rule until the team decides the growth curve.
+ * Cumulative affinity needed to finish [level]: 100, 200, 400, 700, 1100, ...
+ * Each level needs 100 more than the step before it (the growth curve agreed in the team meeting).
  */
-internal fun affinityNeededForLevel(level: Int): Int = level * 100
+internal fun affinityNeededForLevel(level: Int): Int = 100 + 50 * level * (level - 1)
 
 /** Formats a currency amount with thousands separators, e.g. 1250 -> "1,250". */
 internal fun formatLeaves(leaves: Int): String = String.format(Locale.KOREA, "%,d", leaves)
