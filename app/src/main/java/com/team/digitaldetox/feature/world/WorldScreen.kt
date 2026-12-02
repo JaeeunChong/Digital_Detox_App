@@ -57,7 +57,18 @@ import androidx.compose.runtime.setValue
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.ui.geometry.Size
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalContext
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import androidx.compose.runtime.DisposableEffect
 
 // Same palette as the onboarding paper panels.
 private val Ink = Color(0xFF552B12)
@@ -73,7 +84,7 @@ private val Green = Color(0xFF73C33B)
  * The first page is the home land with the character. The other pages are new lands that
  * open in order, without end (proposal 3 in issue #4). A new land starts barren and can be
  * opened and raised to normal and then good with level and leaves, and its picture changes
- * each time.
+ * each time. The character moves to the open land the user stops on.
  *
  * @param onBack Returns to the test home. There is no button for it: the phone's back key calls it.
  * @param progress Level and affinity from the residents. Defaults to [VillageProgress.Sample]
@@ -93,7 +104,13 @@ fun WorldScreen(
     )
     var current by remember { mutableStateOf(progress) }
     var lands by remember { mutableStateOf(VillageRegion.Start) }
+    // The one main character lives on a single land. It moves only after a swipe has fully
+    // settled on an open land, so a half-swiped screen never shows two characters.
+    var characterPage by remember { mutableIntStateOf(0) }
     val pagerState = rememberPagerState { lands.size }
+    LaunchedEffect(pagerState.settledPage, lands) {
+        if (lands[pagerState.settledPage].isUnlocked) characterPage = pagerState.settledPage
+    }
     val nextLocked = lands.nextLockedIndex()
 
     // New affinity from the caller (residents, later) raises the level here. Leaves are kept, and
@@ -115,6 +132,7 @@ fun WorldScreen(
         }
 
     BackHandler(onBack = onBack)
+    KeepPortrait()
 
     Box(Modifier.fillMaxSize()) {
         // The pager keeps its own drag handling, so the user can also swipe between lands.
@@ -122,7 +140,7 @@ fun WorldScreen(
             LandPage(
                 land = lands[page],
                 isHome = page == 0,
-                showCharacter = page == 0,
+                showCharacter = page == characterPage,
                 isNextToOpen = page == nextLocked,
                 previousFinished = lands.previousIsFinished(),
                 canOpen = page == nextLocked && lands.canOpenNext(current),
@@ -156,7 +174,32 @@ fun WorldScreen(
 }
 
 /**
- * One swipe page. The home land shows the character. A locked land shows the barren land
+ * Keeps the phone upright while the village is open, because the land pictures are tall (9:20).
+ * The orientation from before is put back when the village closes, so other screens are not
+ * changed (an app-wide setting would need the common AndroidManifest.xml).
+ */
+@Composable
+private fun KeepPortrait() {
+    val activity = LocalContext.current.findActivity() ?: return
+    DisposableEffect(activity) {
+        val before = activity.requestedOrientation
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        onDispose {
+            // Not while the activity is being rebuilt, or it would turn back and forth.
+            if (!activity.isChangingConfigurations) activity.requestedOrientation = before
+        }
+    }
+}
+
+/** The activity this context belongs to, or null if there is none. */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
+ * One swipe page. The land the character is on shows it, popping in when it arrives. A locked land shows the barren land
  * it will start as, dimmed, with its condition. An opened land shows its current stage
  * picture (fading to the new picture after an upgrade) and the next upgrade.
  */
@@ -181,7 +224,14 @@ private fun LandPage(
                 LandImage(stageImage(it))
             }
         }
-        if (showCharacter) BouncingCharacter(characterBitmap, Modifier.align(Alignment.Center))
+        AnimatedVisibility(
+            visible = showCharacter,
+            modifier = Modifier.align(Alignment.Center),
+            enter = fadeIn(tween(250)) + scaleIn(initialScale = 0.6f, animationSpec = tween(350)),
+            exit = fadeOut(tween(150))
+        ) {
+            BouncingCharacter(characterBitmap)
+        }
         when {
             isHome -> Unit
             !land.isUnlocked -> {
