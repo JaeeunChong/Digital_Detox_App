@@ -68,14 +68,19 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -98,7 +103,8 @@ private val Green = Color(0xFF73C33B)
  * opened and raised to normal and then good with level and leaves, and its picture changes
  * each time. The character moves to the open land the user stops on. When the next land can
  * be opened, a bridge appears on the land before it (glowing, with a NEW badge) and stays
- * after that land opens; tapping it slides to the next land.
+ * after that land opens; tapping it slides to the next land. A level-up (from a new
+ * [progress]) and an opening or upgrade each pop up a short notice.
  *
  * @param onBack Returns to the test home. There is no button for it: the phone's back key calls it.
  * @param progress Level and affinity from the residents. Defaults to [VillageProgress.Sample]
@@ -118,6 +124,7 @@ fun WorldScreen(
     )
     var current by remember { mutableStateOf(progress) }
     var lands by remember { mutableStateOf(VillageRegion.Start) }
+    var notice by remember { mutableStateOf<VillageNotice?>(null) }
     // The one main character lives on a single land. It moves only after a swipe has fully
     // settled on an open land, so a half-swiped screen never shows two characters.
     var characterPage by remember { mutableIntStateOf(0) }
@@ -134,7 +141,16 @@ fun WorldScreen(
         val ahead = progress.level > current.level ||
             (progress.level == current.level && progress.affinity > current.affinity)
         if (!ahead) return@LaunchedEffect
-        current = current.copy(level = progress.level, affinity = progress.affinity)
+        val after = current.copy(level = progress.level, affinity = progress.affinity)
+        if (after.level > current.level) notice = VillageNotice.levelUp(current.level, after, lands)
+        current = after
+    }
+    // Each notice stays for a moment, then hides by itself.
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            delay(NoticeMillis)
+            notice = null
+        }
     }
 
     /** Applies an unlock or upgrade to the land on [page] if it succeeds. */
@@ -173,8 +189,12 @@ fun WorldScreen(
                 onUnlock = {
                     // Lands open in order, and only after the land before is finished.
                     change(page) { if (lands.canOpenNext(current)) it.unlock(current) else null }
+                        ?.let { notice = VillageNotice.opened(it) }
                 },
-                onUpgrade = { change(page) { it.upgrade(current) } }
+                onUpgrade = {
+                    change(page) { it.upgrade(current) }
+                        ?.let { notice = VillageNotice.upgraded(it, opensNext = lands.canOpenNext(current)) }
+                }
             )
         }
         // Overlay without click handlers (except the buttons), so swipes still reach the pager.
@@ -194,6 +214,8 @@ fun WorldScreen(
             Spacer(Modifier.height(12.dp))
             LevelCard(current, characterBitmap, Modifier.align(Alignment.Start))
         }
+        // Covers the whole screen, but has no click handler, so swipes and taps pass through.
+        NoticeOverlay(notice)
     }
 }
 
@@ -221,6 +243,50 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
+
+/**
+ * Dims the whole screen and shows [notice] in the middle in large white text. Keeps the last
+ * notice while it fades out, and reads it aloud once.
+ */
+@Composable
+private fun NoticeOverlay(notice: VillageNotice?) {
+    // Plain holder, not state: it only remembers the text for the fade-out after notice becomes null.
+    val last = remember { arrayOfNulls<VillageNotice>(1) }
+    if (notice != null) last[0] = notice
+    AnimatedVisibility(
+        visible = notice != null,
+        modifier = Modifier.fillMaxSize(),
+        enter = fadeIn(tween(250)),
+        exit = fadeOut(tween(400))
+    ) {
+        val current = last[0] ?: return@AnimatedVisibility
+        Box(Modifier.fillMaxSize().background(NoticeDim), contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 32.dp)
+                    // The text pops in slightly larger than the dim layer fades in.
+                    .animateEnterExit(enter = scaleIn(initialScale = 0.7f, animationSpec = tween(350)))
+                    .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(current.title, color = NoticeTitle, fontSize = 32.sp, fontWeight = FontWeight.Black, style = NoticeShadow)
+                current.lines.forEach {
+                    Text(it, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, style = NoticeShadow)
+                }
+            }
+        }
+    }
+}
+
+/** See-through dark layer behind a notice. */
+private val NoticeDim = Color.Black.copy(alpha = 0.5f)
+
+/** Warm yellow for the notice title, so it stands out from the white lines. */
+private val NoticeTitle = Color(0xFFFFE27A)
+
+/** Soft shadow so the white text stays readable on light parts of the land. */
+private val NoticeShadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 3f), blurRadius = 6f))
 
 /**
  * One swipe page. The land the character is on shows it, popping in when it arrives. A locked land shows the barren land
@@ -494,6 +560,9 @@ private const val GatePulseMillis = 700
 
 /** Time for a land picture to fade into its next stage, in milliseconds. */
 private const val StageFadeMillis = 700
+
+/** Time a level-up or upgrade notice stays on screen, in milliseconds. */
+private const val NoticeMillis = 2_200L
 
 /**
  * Village character that bobs in place forever: the body squashes down and stretches back
