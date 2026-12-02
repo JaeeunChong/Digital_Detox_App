@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,9 +50,12 @@ import com.team.digitaldetox.R
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.geometry.Size
+import androidx.compose.runtime.LaunchedEffect
 
 // Same palette as the onboarding paper panels.
 private val Ink = Color(0xFF552B12)
@@ -65,11 +69,13 @@ private val Green = Color(0xFF73C33B)
  * card and leaf counter on top.
  *
  * The first page is the home land with the character. The other pages are new lands that
- * open in order, without end (proposal 3 in issue #4).
+ * open in order, without end (proposal 3 in issue #4). A new land opens as a barren land
+ * with level and leaves.
  *
  * @param onBack Returns to the test home. There is no button for it: the phone's back key calls it.
- * @param progress Level, affinity and leaves to show. Defaults to [VillageProgress.Sample] until
- *   the data sources are agreed in issue #4.
+ * @param progress Level and affinity from the residents. Defaults to [VillageProgress.Sample]
+ *   until the data sources are agreed in issue #4. Only a progress ahead of the current one
+ *   is applied.
  * @param character "boy" or "girl", the character chosen in onboarding.
  */
 @Composable
@@ -82,22 +88,49 @@ fun WorldScreen(
     val characterBitmap = ImageBitmap.imageResource(
         if (character == "girl") R.drawable.character_girl else R.drawable.character_boy
     )
-    val lands = VillageRegion.Start
+    var current by remember { mutableStateOf(progress) }
+    var lands by remember { mutableStateOf(VillageRegion.Start) }
     val pagerState = rememberPagerState { lands.size }
+    val nextLocked = lands.nextLockedIndex()
+
+    // New affinity from the caller (residents, later) raises the level here. Leaves are kept, and
+    // an older progress is ignored.
+    LaunchedEffect(progress.level, progress.affinity) {
+        val ahead = progress.level > current.level ||
+            (progress.level == current.level && progress.affinity > current.affinity)
+        if (!ahead) return@LaunchedEffect
+        current = current.copy(level = progress.level, affinity = progress.affinity)
+    }
+
+    /** Applies an unlock to the land on [page] if it succeeds. */
+    fun change(page: Int, action: (VillageRegion) -> Pair<VillageProgress, VillageRegion>?): VillageRegion? =
+        action(lands[page])?.let { (paid, land) ->
+            current = paid
+            // After an opening, the next land is added, so there is always one more to open.
+            lands = lands.toMutableList().also { it[page] = land }.withNextLand()
+            land
+        }
 
     BackHandler(onBack = onBack)
 
     Box(Modifier.fillMaxSize()) {
-        // The pager keeps its own drag handling, so the user can swipe between lands.
+        // The pager keeps its own drag handling, so the user can also swipe between lands.
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             LandPage(
                 land = lands[page],
                 isHome = page == 0,
                 showCharacter = page == 0,
-                characterBitmap = characterBitmap
+                isNextToOpen = page == nextLocked,
+                previousFinished = lands.previousIsFinished(),
+                canOpen = page == nextLocked && lands.canOpenNext(current),
+                characterBitmap = characterBitmap,
+                onUnlock = {
+                    // Lands open in order, and only after the land before is finished.
+                    change(page) { if (lands.canOpenNext(current)) it.unlock(current) else null }
+                }
             )
         }
-        // Overlay without click handlers, so swipes still reach the pager.
+        // Overlay without click handlers (except the buttons), so swipes still reach the pager.
         Column(
             modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -109,24 +142,43 @@ fun WorldScreen(
                     modifier = Modifier.height(36.dp)
                 )
                 Spacer(Modifier.weight(1f))
-                LeafCounter(progress.leaves)
+                LeafCounter(current.leaves)
             }
             Spacer(Modifier.height(12.dp))
-            LevelCard(progress, characterBitmap, Modifier.align(Alignment.Start))
+            LevelCard(current, characterBitmap, Modifier.align(Alignment.Start))
         }
     }
 }
 
 /**
- * One swipe page: the land picture, the character on the home land, and a dark layer over a
- * locked land (it shows the barren land it will start as).
+ * One swipe page. The home land shows the character. A locked land shows the barren land
+ * it will start as, dimmed, with its condition. An opened land shows its current stage picture.
  */
 @Composable
-private fun LandPage(land: VillageRegion, isHome: Boolean, showCharacter: Boolean, characterBitmap: ImageBitmap) {
+private fun LandPage(
+    land: VillageRegion,
+    isHome: Boolean,
+    showCharacter: Boolean,
+    isNextToOpen: Boolean,
+    previousFinished: Boolean,
+    canOpen: Boolean,
+    characterBitmap: ImageBitmap,
+    onUnlock: () -> Unit
+) {
     Box(Modifier.fillMaxSize()) {
         LandImage(if (isHome) HomeImage else stageImage(land.stage))
         if (showCharacter) BouncingCharacter(characterBitmap, Modifier.align(Alignment.Center))
-        if (!isHome && !land.isUnlocked) Box(Modifier.fillMaxSize().background(LockedDim))
+        if (!isHome && !land.isUnlocked) {
+            Box(Modifier.fillMaxSize().background(LockedDim))
+            LockPanel(
+                land = land,
+                isNextToOpen = isNextToOpen,
+                previousFinished = previousFinished,
+                canUnlock = canOpen,
+                onUnlock = onUnlock,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
     }
 }
 
@@ -154,6 +206,61 @@ private fun LandImage(@DrawableRes image: Int) {
         contentScale = ContentScale.FillBounds
     )
 }
+
+/** Lock, open condition and open button for a locked land. */
+@Composable
+private fun LockPanel(
+    land: VillageRegion,
+    isNextToOpen: Boolean,
+    previousFinished: Boolean,
+    canUnlock: Boolean,
+    onUnlock: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cost = land.unlock ?: return
+    Column(
+        modifier = modifier.paperPanel(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Image(
+            painter = painterResource(R.drawable.world_icon_lock),
+            contentDescription = "잠긴 땅",
+            modifier = Modifier.size(width = 40.dp, height = 45.dp)
+        )
+        Text(land.name, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black)
+        CostText(cost)
+        Button(onClick = onUnlock, enabled = canUnlock) { Text("땅 열기") }
+        when {
+            !isNextToOpen -> Text("앞의 땅을 먼저 열어야 해요", color = Ink, fontSize = 13.sp)
+            !previousFinished -> Text("앞 땅을 좋은 땅까지 가꾸면 열 수 있어요", color = Ink, fontSize = 13.sp)
+            !canUnlock -> Text("조건을 채우면 열 수 있어요", color = Ink, fontSize = 13.sp)
+        }
+    }
+}
+
+/** "Lv. 5 + (leaf) 500", read aloud as one sentence. */
+@Composable
+private fun CostText(cost: Requirement) {
+    Row(
+        modifier = Modifier.clearAndSetSemantics {
+            contentDescription = "레벨 ${cost.level}, 나뭇잎 ${formatLeaves(cost.leaves)} 개 필요"
+        },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text("Lv. ${cost.level} +", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        LeafIcon(Modifier.size(18.dp))
+        Text(formatLeaves(cost.leaves), color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Paper card look shared by the panels on a land. */
+private fun Modifier.paperPanel(): Modifier = this
+    .clip(RoundedCornerShape(20.dp))
+    .background(Paper)
+    .border(2.5.dp, DarkEdge, RoundedCornerShape(20.dp))
+    .padding(horizontal = 24.dp, vertical = 16.dp)
 
 /** Dark layer over a locked land. */
 private val LockedDim = Color.Black.copy(alpha = 0.45f)
