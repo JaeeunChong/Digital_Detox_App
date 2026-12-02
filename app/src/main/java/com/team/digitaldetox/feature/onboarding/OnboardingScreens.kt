@@ -1,3 +1,4 @@
+
 package com.team.digitaldetox.feature.onboarding
 
 import android.app.TimePickerDialog
@@ -121,8 +122,6 @@ private fun DesignImage(
 @Composable
 private fun ForestBackground() {
     Box(Modifier.fillMaxSize()) {
-        // 온보딩 배경은 village_background.png로 고정합니다.
-        // 파일 위치: app/src/main/res/drawable/village_background.png
         val bg = imageId("village_background")
         if (bg != 0) {
             Image(
@@ -142,22 +141,24 @@ private fun ForestBackground() {
                     )
                 )
             )
-            // 원본 픽셀 숲 배경을 받기 전의 임시 장식입니다.
             if (imageId("icon_tree") != 0) {
                 DesignImage(
                     "icon_tree", "",
-                    Modifier.align(Alignment.TopStart).offset(x = (-68).dp, y = (-65).dp).size(210.dp)
+                    Modifier.align(Alignment.TopStart)
+                        .offset(x = (-68).dp, y = (-65).dp)
+                        .size(210.dp)
                 )
                 DesignImage(
                     "icon_tree", "",
-                    Modifier.align(Alignment.TopEnd).offset(x = 65.dp, y = (-66).dp).size(210.dp)
+                    Modifier.align(Alignment.TopEnd)
+                        .offset(x = 65.dp, y = (-66).dp)
+                        .size(210.dp)
                 )
             }
         }
     }
 }
 
-/** 지나온 단계까지 초록색으로 칠하는 누적 진행 표시 */
 @Composable
 private fun StepProgress(current: Int) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -167,30 +168,45 @@ private fun StepProgress(current: Int) {
                     .border(2.dp, Color.White, CircleShape)
                     .padding(3.dp)
                     .clip(CircleShape)
-                    .background(if (step <= current) Green else Color(0xFFFFECD7))
-                    .border(1.5.dp, if (step <= current) DarkGreen else Color(0xFFCB9D79), CircleShape)
+                    .background(
+                        if (step <= current) Green
+                        else Color(0xFFFFECD7)
+                    )
+                    .border(
+                        1.5.dp,
+                        if (step <= current) DarkGreen
+                        else Color(0xFFCB9D79),
+                        CircleShape
+                    )
             )
             if (step != 3) {
                 Box(
                     Modifier.width(42.dp).height(7.dp)
-                        .background(if (step < current) Green else Color(0xFFF5D9B8))
+                        .background(
+                            if (step < current) Green
+                            else Color(0xFFF5D9B8)
+                        )
                 )
             }
         }
     }
 }
 
-/** 종이패널의 계단형 외곽선. 별도 패널 PNG를 받으면 이미지로 바꿔도 됩니다. */
-private fun paperOutline(w: Float, h: Float, inset: Float, corner: Float): Path {
+private fun paperOutline(
+    w: Float,
+    h: Float,
+    inset: Float,
+    corner: Float
+): Path {
     val l = inset
     val r = w - inset
     val t = inset + 4f
     val b = h - inset
     val c = corner
+
     return Path().apply {
         moveTo(l + c, t)
         lineTo(r - c * 1.6f, t)
-        // 우측 위의 작은 픽셀 돌출부
         lineTo(r - c * 1.6f, t - 4f)
         lineTo(r - c * .8f, t - 4f)
         lineTo(r - c * .8f, t + c * .28f)
@@ -226,16 +242,33 @@ private fun PaperPanel(
             val w = size.width
             val h = size.height
             val corner = 30.dp.toPx()
-            drawPath(paperOutline(w, h, 0f, corner), DarkEdge)
-            drawPath(paperOutline(w, h, 4.dp.toPx(), corner), Color(0xFFDCAD79))
+
+            drawPath(
+                paperOutline(w, h, 0f, corner),
+                DarkEdge
+            )
+            drawPath(
+                paperOutline(w, h, 4.dp.toPx(), corner),
+                Color(0xFFDCAD79)
+            )
             drawPath(
                 paperOutline(w, h, 7.dp.toPx(), corner),
-                Brush.verticalGradient(listOf(PaperLight, Paper, Color(0xFFFFE9D0)))
+                Brush.verticalGradient(
+                    listOf(
+                        PaperLight,
+                        Paper,
+                        Color(0xFFFFE9D0)
+                    )
+                )
             )
         }
+
         Column(
             modifier = Modifier.fillMaxSize().padding(
-                start = 23.dp, end = 23.dp, top = topPadding, bottom = 37.dp
+                start = 23.dp,
+                end = 23.dp,
+                top = topPadding,
+                bottom = 37.dp
             ),
             horizontalAlignment = Alignment.CenterHorizontally,
             content = content
@@ -243,23 +276,25 @@ private fun PaperPanel(
     }
 }
 
-/**
- * 디자인 리소스의 투명 테두리를 제거합니다.
- * 원본 btn_next.png의 투명 여백까지 함께 축소되면 실제 버튼이 납작하게 보이므로
- * 보이는 그림 영역만 추출해서 지정한 크기만큼 채웁니다.
- */
 private fun trimTransparentEdges(original: Bitmap): Bitmap {
     val width = original.width
     val height = original.height
     val pixels = IntArray(width * height)
-    original.getPixels(pixels, 0, width, 0, 0, width, height)
+
+    original.getPixels(
+        pixels, 0, width,
+        0, 0, width, height
+    )
+
     var left = width
     var right = -1
     var top = height
     var bottom = -1
+
     for (y in 0 until height) {
         for (x in 0 until width) {
             val alpha = pixels[y * width + x] ushr 24
+
             if (alpha > 16) {
                 if (x < left) left = x
                 if (x > right) right = x
@@ -268,57 +303,96 @@ private fun trimTransparentEdges(original: Bitmap): Bitmap {
             }
         }
     }
-    return if (right < left || bottom < top) original
-    else Bitmap.createBitmap(original, left, top, right - left + 1, bottom - top + 1)
+
+    return if (right < left || bottom < top) {
+        original
+    } else {
+        Bitmap.createBitmap(
+            original,
+            left,
+            top,
+            right - left + 1,
+            bottom - top + 1
+        )
+    }
 }
 
 @Composable
-private fun NextImageButton(enabled: Boolean = true, onClick: () -> Unit) {
+private fun NextImageButton(
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
     val context = LocalContext.current
     val imageResource = imageId("btn_next")
-    // 리소스가 바뀌지 않는 동안에는 이미지를 한 번만 가공합니다.
+
     val buttonBitmap = remember(context, imageResource) {
-        if (imageResource == 0) null
-        else runCatching {
-            val options = BitmapFactory.Options().apply { inScaled = false }
-            BitmapFactory.decodeResource(context.resources, imageResource, options)
-                ?.let(::trimTransparentEdges)
-                ?.asImageBitmap()
-        }.getOrNull()
+        if (imageResource == 0) {
+            null
+        } else {
+            runCatching {
+                val options = BitmapFactory.Options().apply {
+                    inScaled = false
+                }
+                BitmapFactory.decodeResource(
+                    context.resources,
+                    imageResource,
+                    options
+                )?.let(::trimTransparentEdges)
+                    ?.asImageBitmap()
+            }.getOrNull()
+        }
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth(0.84f)
-            .requiredHeight(58.dp) // 버튼 공간의 높이를 유지해 세로로 눌리지 않도록 함
-            .clickable(enabled = enabled, onClick = onClick),
+            .requiredHeight(58.dp)
+            .clickable(
+                enabled = enabled,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (buttonBitmap != null) {
             Image(
                 bitmap = buttonBitmap,
                 contentDescription = "다음",
-                modifier = Modifier.fillMaxSize().alpha(if (enabled) 1f else 0.55f),
-                // 가로·세로 비율을 유지해 원본 버튼 이미지가 찌그러지지 않도록 합니다.
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(if (enabled) 1f else 0.55f),
                 contentScale = ContentScale.Fit
             )
         } else {
             Box(
                 Modifier.fillMaxSize()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(if (enabled) Green else Color.LightGray)
-                    .border(3.dp, DarkEdge, RoundedCornerShape(18.dp)),
+                    .background(
+                        if (enabled) Green
+                        else Color.LightGray
+                    )
+                    .border(
+                        3.dp,
+                        DarkEdge,
+                        RoundedCornerShape(18.dp)
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                Text("다음 ❯", color = Color.White,
-                    fontWeight = FontWeight.Black, fontSize = 23.sp)
+                Text(
+                    "다음 ❯",
+                    color = Color.White,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 23.sp
+                )
             }
         }
     }
 }
 
 @Composable
-private fun PageTitle(title: String, subtitle: String? = null) {
+private fun PageTitle(
+    title: String,
+    subtitle: String? = null
+) {
     Text(
         text = title,
         color = Ink,
@@ -327,6 +401,7 @@ private fun PageTitle(title: String, subtitle: String? = null) {
         fontWeight = FontWeight.Black,
         textAlign = TextAlign.Center
     )
+
     if (subtitle != null) {
         Spacer(Modifier.height(10.dp))
         Text(
@@ -346,22 +421,39 @@ private fun OnboardingScaffold(
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         ForestBackground()
-        // 세로로 긴 에뮬레이터에서도 패널이 아래까지 이어지도록 크기를 계산합니다.
-        val paperHeight: Dp = (maxHeight - 225.dp).coerceAtLeast(620.dp)
+
+        val paperHeight: Dp =
+            (maxHeight - 225.dp).coerceAtLeast(620.dp)
+
         Column(
-            modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 13.dp, end = 13.dp, top = 4.dp, bottom = 12.dp),
+                .padding(
+                    start = 13.dp,
+                    end = 13.dp,
+                    top = 4.dp,
+                    bottom = 12.dp
+                ),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             DesignImage(
-                "offon_logo", "OFF:ON", Modifier.fillMaxWidth(.43f).height(47.dp), 27
+                "offon_logo",
+                "OFF:ON",
+                Modifier.fillMaxWidth(.43f).height(47.dp),
+                27
             )
+
             Spacer(Modifier.height(2.dp))
             StepProgress(stage)
             Spacer(Modifier.height(11.dp))
+
             PaperPanel(
-                modifier = Modifier.fillMaxWidth().height(paperHeight),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(paperHeight),
                 topPadding = if (stage == 3) 28.dp else 34.dp,
                 content = body
             )
@@ -372,16 +464,32 @@ private fun OnboardingScaffold(
 @Composable
 fun SleepSetupScreen(onNext: () -> Unit) {
     val context = LocalContext.current
+
     val storedSleepTime = remember(context) {
         SleepScheduleRepository(context).getSchedule()
     }
-    var sleepHour by rememberSaveable { mutableStateOf(storedSleepTime.bedHour) }
-    var sleepMinute by rememberSaveable { mutableStateOf(storedSleepTime.bedMinute) }
-    var wakeHour by rememberSaveable { mutableStateOf(storedSleepTime.wakeHour) }
-    var wakeMinute by rememberSaveable { mutableStateOf(storedSleepTime.wakeMinute) }
+
+    var sleepHour by rememberSaveable {
+        mutableStateOf(storedSleepTime.bedHour)
+    }
+    var sleepMinute by rememberSaveable {
+        mutableStateOf(storedSleepTime.bedMinute)
+    }
+    var wakeHour by rememberSaveable {
+        mutableStateOf(storedSleepTime.wakeHour)
+    }
+    var wakeMinute by rememberSaveable {
+        mutableStateOf(storedSleepTime.wakeMinute)
+    }
 
     OnboardingScaffold(stage = 1) {
-        DesignImage("icon_sleep", "🌙", Modifier.size(90.dp), 52)
+        DesignImage(
+            "icon_sleep",
+            "🌙",
+            Modifier.size(90.dp),
+            52
+        )
+
         Spacer(Modifier.height(13.dp))
         PageTitle("취침 시간을 설정해요")
         Spacer(Modifier.height(34.dp))
@@ -390,95 +498,186 @@ fun SleepSetupScreen(onNext: () -> Unit) {
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(21.dp))
                 .background(InnerPaper)
-                .border(2.dp, Color(0xFFC79A72), RoundedCornerShape(21.dp))
-                .padding(horizontal = 17.dp, vertical = 19.dp)
+                .border(
+                    2.dp,
+                    Color(0xFFC79A72),
+                    RoundedCornerShape(21.dp)
+                )
+                .padding(
+                    horizontal = 17.dp,
+                    vertical = 19.dp
+                )
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                TimeChoice("취침 시간", sleepHour, sleepMinute) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                TimeChoice(
+                    "취침 시간",
+                    sleepHour,
+                    sleepMinute
+                ) {
                     TimePickerDialog(
-                        context, { _, h, m -> sleepHour = h; sleepMinute = m },
-                        sleepHour, sleepMinute, true
+                        context,
+                        { _, h, m ->
+                            sleepHour = h
+                            sleepMinute = m
+                        },
+                        sleepHour,
+                        sleepMinute,
+                        true
                     ).show()
                 }
-                TimeChoice("기상 시간", wakeHour, wakeMinute) {
+
+                TimeChoice(
+                    "기상 시간",
+                    wakeHour,
+                    wakeMinute
+                ) {
                     TimePickerDialog(
-                        context, { _, h, m -> wakeHour = h; wakeMinute = m },
-                        wakeHour, wakeMinute, true
+                        context,
+                        { _, h, m ->
+                            wakeHour = h
+                            wakeMinute = m
+                        },
+                        wakeHour,
+                        wakeMinute,
+                        true
                     ).show()
                 }
             }
         }
+
         Spacer(Modifier.weight(1f))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            DesignImage("icon_rabbit", "🐰", Modifier.size(94.dp), 55)
+            DesignImage(
+                "icon_rabbit",
+                "🐰",
+                Modifier.size(94.dp),
+                55
+            )
+
             Spacer(Modifier.width(5.dp))
+
             Box(Modifier.width(185.dp)) {
                 Box(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
                         .background(Color(0xFFFFF2DC))
-                        .border(2.5.dp, DarkEdge, RoundedCornerShape(22.dp))
-                        .padding(horizontal = 7.dp, vertical = 18.dp),
+                        .border(
+                            2.5.dp,
+                            DarkEdge,
+                            RoundedCornerShape(22.dp)
+                        )
+                        .padding(
+                            horizontal = 7.dp,
+                            vertical = 18.dp
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         "설정한 시간 동안은\n디톡스 타이머가\n작동하지 않아요!",
-                        color = Ink, fontSize = 17.sp, lineHeight = 23.sp,
-                        fontWeight = FontWeight.Black, textAlign = TextAlign.Center
+                        color = Ink,
+                        fontSize = 17.sp,
+                        lineHeight = 23.sp,
+                        fontWeight = FontWeight.Black,
+                        textAlign = TextAlign.Center
                     )
                 }
             }
         }
+
         Spacer(Modifier.weight(.8f))
-        NextImageButton(onClick = {
-            SleepScheduleRepository(context).save(
-                bedHour = sleepHour,
-                bedMinute = sleepMinute,
-                wakeHour = wakeHour,
-                wakeMinute = wakeMinute
-            )
-            onNext()
-        })
+
+        NextImageButton(
+            onClick = {
+                SleepScheduleRepository(context).save(
+                    bedHour = sleepHour,
+                    bedMinute = sleepMinute,
+                    wakeHour = wakeHour,
+                    wakeMinute = wakeMinute
+                )
+                onNext()
+            }
+        )
     }
 }
 
 @Composable
-private fun TimeChoice(label: String, hour: Int, minute: Int, onClick: () -> Unit) {
+private fun TimeChoice(
+    label: String,
+    hour: Int,
+    minute: Int,
+    onClick: () -> Unit
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            label, color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Black,
+            label,
+            color = Ink,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Black,
             modifier = Modifier.weight(1f)
         )
+
         Box(
             modifier = Modifier.weight(1.38f)
                 .clip(RoundedCornerShape(28.dp))
                 .background(Color(0xFFFFF0D9))
-                .border(2.dp, Color(0xFFBA8763), RoundedCornerShape(28.dp))
+                .border(
+                    2.dp,
+                    Color(0xFFBA8763),
+                    RoundedCornerShape(28.dp)
+                )
                 .clickable(onClick = onClick)
-                .padding(horizontal = 7.dp, vertical = 11.dp),
+                .padding(
+                    horizontal = 7.dp,
+                    vertical = 11.dp
+                ),
             contentAlignment = Alignment.Center
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    String.format(Locale.KOREA, "%02d : %02d", hour, minute),
-                    color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Black
+                    String.format(
+                        Locale.KOREA,
+                        "%02d : %02d",
+                        hour,
+                        minute
+                    ),
+                    color = Ink,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Black
                 )
+
                 Spacer(Modifier.width(7.dp))
-                Text("⌄", color = Edge, fontWeight = FontWeight.Black, fontSize = 21.sp)
+
+                Text(
+                    "⌄",
+                    color = Edge,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 21.sp
+                )
             }
         }
     }
 }
 
-private data class AppOption(val key: String, val title: String, val asset: String, val fallback: String)
+private data class AppOption(
+    val key: String,
+    val title: String,
+    val asset: String,
+    val fallback: String
+)
+
 private val appOptions = listOf(
     AppOption("calendar", "캘린더", "app_calendar", "🗓️"),
     AppOption("memo", "메모", "app_memo", "📝"),
@@ -490,36 +689,74 @@ private val appOptions = listOf(
 
 @Composable
 fun AllowedAppsScreen(onNext: () -> Unit) {
-    var selected by rememberSaveable { mutableStateOf("calendar,memo,file") }
+    var selected by rememberSaveable {
+        mutableStateOf("calendar,memo,file")
+    }
+
     OnboardingScaffold(stage = 2) {
-        DesignImage("icon_phone_check", "✅", Modifier.size(64.dp), 48)
+        DesignImage(
+            "icon_phone_check",
+            "✅",
+            Modifier.size(64.dp),
+            48
+        )
+
         Spacer(Modifier.height(5.dp))
+
         PageTitle(
             title = "계속 사용할 앱을 선택해요",
             subtitle = "디톡스 타이머가 실행 중에도\n사용할 수 있는 앱을 미리 선택해요."
         )
+
         Spacer(Modifier.height(15.dp))
 
         Box(
             modifier = Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
                 .background(Color(0xFFFFF5E7))
-                .border(2.dp, Color(0xFFAA7E59), RoundedCornerShape(22.dp))
-                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .border(
+                    2.dp,
+                    Color(0xFFAA7E59),
+                    RoundedCornerShape(22.dp)
+                )
+                .padding(
+                    horizontal = 14.dp,
+                    vertical = 8.dp
+                )
         ) {
             Column {
                 appOptions.forEachIndexed { index, option ->
-                    val checked = option.key in selected.split(",")
+                    val checked =
+                        option.key in selected.split(",")
+
                     Row(
-                        modifier = Modifier.fillMaxWidth().height(52.dp).clickable {
-                            val keys = selected.split(",").filter { it.isNotBlank() }.toMutableSet()
-                            if (checked) keys.remove(option.key) else keys.add(option.key)
-                            selected = keys.joinToString(",")
-                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .clickable {
+                                val keys = selected.split(",")
+                                    .filter { it.isNotBlank() }
+                                    .toMutableSet()
+
+                                if (checked) {
+                                    keys.remove(option.key)
+                                } else {
+                                    keys.add(option.key)
+                                }
+
+                                selected = keys.joinToString(",")
+                            },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        DesignImage(option.asset, option.fallback, Modifier.size(31.dp), 22)
+                        DesignImage(
+                            option.asset,
+                            option.fallback,
+                            Modifier.size(31.dp),
+                            22
+                        )
+
                         Spacer(Modifier.width(18.dp))
+
                         Text(
                             option.title,
                             modifier = Modifier.weight(1f),
@@ -527,45 +764,76 @@ fun AllowedAppsScreen(onNext: () -> Unit) {
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp
                         )
+
                         if (checked) {
-                            // 선택된 상태: 디자이너가 준 체크 PNG 사용
-                            DesignImage("check_filled", "✓", Modifier.size(29.dp), 23)
+                            DesignImage(
+                                "check_filled",
+                                "✓",
+                                Modifier.size(29.dp),
+                                23
+                            )
                         } else {
                             Box(
                                 Modifier.size(28.dp)
-                                    .border(1.4.dp, Color(0xFFBDB6AD), RoundedCornerShape(8.dp))
+                                    .border(
+                                        1.4.dp,
+                                        Color(0xFFBDB6AD),
+                                        RoundedCornerShape(8.dp)
+                                    )
                             )
                         }
+
                         Spacer(Modifier.width(2.dp))
                     }
+
                     if (index != appOptions.lastIndex) {
                         Box(
-                            Modifier.fillMaxWidth().height(1.dp)
-                                .background(Color(0xFFC9B9A6))
+                            Modifier.fillMaxWidth()
+                                .height(1.dp)
+                                .background(
+                                    Color(0xFFC9B9A6)
+                                )
                         )
                     }
                 }
             }
         }
+
         Spacer(Modifier.weight(1f))
         NextImageButton(onClick = onNext)
     }
 }
 
 @Composable
-fun CharacterSelectScreen(onFinish: (String, String) -> Unit) {
-    var selectedCharacter by rememberSaveable { mutableStateOf("boy") }
-    var nickname by rememberSaveable { mutableStateOf("") }
-    // 한글 입력 중 조합이 끊기는 현상을 막기 위해 onValueChange에서 자르지 않습니다.
-    val visibleCount = nickname.codePointCount(0, nickname.length)
+fun CharacterSelectScreen(
+    onFinish: (String, String) -> Unit
+) {
+    var selectedCharacter by rememberSaveable {
+        mutableStateOf("boy")
+    }
+
+    var nickname by rememberSaveable {
+        mutableStateOf("")
+    }
+
+    val visibleCount =
+        nickname.codePointCount(0, nickname.length)
 
     OnboardingScaffold(stage = 3) {
-        DesignImage("icon_hat", "👒", Modifier.size(85.dp), 52)
+        DesignImage(
+            "icon_hat",
+            "👒",
+            Modifier.size(105.dp),
+            52
+        )
+
         Spacer(Modifier.height(4.dp))
+
         PageTitle(
             title = "함께할 캐릭터를 선택하고\n이름을 지어주세요",
-            subtitle = "디지털 디톡스 여정을\n함께할 친구예요."
+            subtitle = "디지털 디톡스 여정을 함께할 친구예요."
         )
+
         Spacer(Modifier.height(12.dp))
 
         Row(
@@ -573,51 +841,85 @@ fun CharacterSelectScreen(onFinish: (String, String) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             CharacterChoice(
-                asset = "character_boy", fallback = "🧑‍🌾",
+                asset = "character_boy",
+                fallback = "🧑‍🌾",
                 selected = selectedCharacter == "boy",
-                onClick = { selectedCharacter = "boy" },
+                onClick = {
+                    selectedCharacter = "boy"
+                },
                 modifier = Modifier.weight(1f)
             )
+
             CharacterChoice(
-                asset = "character_girl", fallback = "👩‍🌾",
+                asset = "character_girl",
+                fallback = "👩‍🌾",
                 selected = selectedCharacter == "girl",
-                onClick = { selectedCharacter = "girl" },
+                onClick = {
+                    selectedCharacter = "girl"
+                },
                 modifier = Modifier.weight(1f)
             )
         }
+
         Spacer(Modifier.height(12.dp))
+
         Box(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
                 .background(InnerPaper)
-                .border(2.dp, Color(0xFFCFA580), RoundedCornerShape(20.dp))
-                .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 9.dp)
+                .border(
+                    2.dp,
+                    Color(0xFFCFA580),
+                    RoundedCornerShape(20.dp)
+                )
+                .padding(
+                    start = 14.dp,
+                    end = 14.dp,
+                    top = 14.dp,
+                    bottom = 9.dp
+                )
         ) {
             Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        "닉네임", color = Ink, fontSize = 20.sp,
-                        fontWeight = FontWeight.Black, modifier = Modifier.width(78.dp)
+                        "닉네임",
+                        color = Ink,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.width(78.dp)
                     )
+
                     Box(
                         modifier = Modifier.weight(1f)
                             .clip(RoundedCornerShape(27.dp))
                             .background(PaperLight)
-                            .border(2.dp, Color(0xFFB78B66), RoundedCornerShape(27.dp))
-                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .border(
+                                2.dp,
+                                Color(0xFFB78B66),
+                                RoundedCornerShape(27.dp)
+                            )
+                            .padding(
+                                horizontal = 12.dp,
+                                vertical = 12.dp
+                            )
                     ) {
                         BasicTextField(
                             value = nickname,
-                            onValueChange = { nickname = it },
+                            onValueChange = {
+                                nickname = it
+                            },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Text,
                                 imeAction = ImeAction.Done
                             ),
-                            textStyle = androidx.compose.ui.text.TextStyle(
-                                fontSize = 17.sp,
-                                color = Ink
-                            ),
+                            textStyle =
+                                androidx.compose.ui.text.TextStyle(
+                                    fontSize = 17.sp,
+                                    color = Ink
+                                ),
                             modifier = Modifier.fillMaxWidth(),
                             decorationBox = { innerTextField ->
                                 Box {
@@ -628,13 +930,16 @@ fun CharacterSelectScreen(onFinish: (String, String) -> Unit) {
                                             color = Color(0xFFAA927D)
                                         )
                                     }
+
                                     innerTextField()
                                 }
                             }
                         )
                     }
                 }
+
                 Spacer(Modifier.height(6.dp))
+
                 Text(
                     "$visibleCount / 10",
                     color = Color(0xFFAA8A72),
@@ -643,12 +948,17 @@ fun CharacterSelectScreen(onFinish: (String, String) -> Unit) {
                 )
             }
         }
+
         Spacer(Modifier.weight(1f))
-        // 이전 수정에서 한국어 입력이 정상 작동하도록 글자 수 강제 제한을 해제했습니다.
-        // 10자 표시는 디자인용이며, 추후 별도로 유효성 검사를 추가하세요.
+
         NextImageButton(
             enabled = nickname.isNotBlank(),
-            onClick = { onFinish(selectedCharacter, nickname.trim()) }
+            onClick = {
+                onFinish(
+                    selectedCharacter,
+                    nickname.trim()
+                )
+            }
         )
     }
 }
@@ -661,35 +971,51 @@ private fun CharacterChoice(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier = modifier.height(178.dp).clickable(onClick = onClick)) {
+    Box(
+        modifier = modifier
+            .height(178.dp)
+            .clickable(onClick = onClick)
+    ) {
         Box(
-            modifier = Modifier.fillMaxSize().padding(top = 10.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 10.dp)
                 .clip(RoundedCornerShape(21.dp))
                 .background(Color(0xFFE3F3CE))
                 .border(
                     3.dp,
-                    if (selected) Green else Color(0xFFC29B77),
+                    if (selected) Green
+                    else Color(0xFFC29B77),
                     RoundedCornerShape(21.dp)
-                ).padding(7.dp),
+                )
+                .padding(7.dp),
             contentAlignment = Alignment.Center
         ) {
-            // PNG 내부 투명 여백 차이 때문에 여자가 더 커 보일 수 있습니다.
-            // 남녀 이미지 비율을 고려해 여자 크기를 93×115dp로 조정합니다.
+            // 남자: 기존 크기 그대로
+            // 여자: 원본보다 가로·세로 4dp씩 축소
             DesignImage(
                 name = asset,
                 fallback = fallback,
                 modifier = Modifier.size(
-                    width = if (asset == "character_girl") 93.dp else 111.dp,
-                    height = if (asset == "character_girl") 115.dp else 126.dp
+                    width = if (
+                        asset == "character_girl"
+                    ) 89.dp else 111.dp,
+                    height = if (
+                        asset == "character_girl"
+                    ) 111.dp else 126.dp
                 ),
                 fallbackSp = 50,
                 scale = ContentScale.Fit
             )
         }
+
         if (selected) {
             DesignImage(
-                "check_filled", "✓",
-                modifier = Modifier.align(Alignment.TopEnd).size(43.dp),
+                "check_filled",
+                "✓",
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(43.dp),
                 fallbackSp = 23
             )
         }

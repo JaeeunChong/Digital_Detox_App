@@ -1,6 +1,9 @@
+
 package com.team.digitaldetox.feature.home
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -11,17 +14,21 @@ fun HomeScreen(
     onUsageClick: () -> Unit,
     onActivityClick: () -> Unit,
     onWorldClick: () -> Unit,
-    onInteractionClick: () -> Unit
+    onInteractionClick: () -> Unit,
+    onRecordClick: () -> Unit,
+    onAchievementClick: () -> Unit,
+    onPedometerClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            "Digital Detox",
+            text = "Digital Detox",
             style = MaterialTheme.typography.headlineMedium
         )
 
@@ -41,6 +48,18 @@ fun HomeScreen(
 
         Button(onClick = onInteractionClick) {
             Text("D. 캐릭터 상호작용")
+        }
+
+        Button(onClick = onRecordClick) {
+            Text("J. 기록")
+        }
+
+        Button(onClick = onAchievementClick) {
+            Text("K. 업적")
+        }
+
+        Button(onClick = onPedometerClick) {
+            Text("P. 만보기 테스트")
         }
     }
 }
