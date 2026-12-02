@@ -14,6 +14,7 @@ import com.team.digitaldetox.feature.interaction.InteractionScreen
 import com.team.digitaldetox.feature.onboarding.AllowedAppsScreen
 import com.team.digitaldetox.feature.onboarding.CharacterSelectScreen
 import com.team.digitaldetox.feature.onboarding.SleepSetupScreen
+import com.team.digitaldetox.feature.shop.ShopScreen
 import com.team.digitaldetox.feature.usage.UsageScreen
 import com.team.digitaldetox.feature.world.WorldScreen
 
@@ -47,7 +48,8 @@ fun AppNavGraph() {
                 onUsageClick = { navController.navigate("usage") },
                 onActivityClick = { navController.navigate("activity") },
                 onWorldClick = { navController.navigate("world") },
-                onInteractionClick = { navController.navigate("interaction") }
+                onInteractionClick = { navController.navigate("interaction") },
+                onShopClick = { navController.navigate("shop") }
             )
         }
         composable("usage") { UsageScreen(onBack = { navController.popBackStack() }) }
@@ -56,5 +58,6 @@ fun AppNavGraph() {
             WorldScreen(onBack = { navController.popBackStack() }, character = character)
         }
         composable("interaction") { InteractionScreen(onBack = { navController.popBackStack() }) }
+        composable("shop") { ShopScreen(onBack = { navController.popBackStack() }) }
     }
 }
