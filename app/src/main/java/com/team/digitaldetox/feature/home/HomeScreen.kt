@@ -11,7 +11,8 @@ fun HomeScreen(
     onUsageClick: () -> Unit,
     onActivityClick: () -> Unit,
     onWorldClick: () -> Unit,
-    onInteractionClick: () -> Unit
+    onInteractionClick: () -> Unit,
+    onShopClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -41,6 +42,10 @@ fun HomeScreen(
 
         Button(onClick = onInteractionClick) {
             Text("D. 캐릭터 상호작용")
+        }
+
+        Button(onClick = onShopClick) {
+            Text("E. 상점")
         }
     }
 }
