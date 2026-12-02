@@ -1,0 +1,46 @@
+package com.team.digitaldetox.feature.world
+
+/**
+ * Short message that pops up on the village screen for a moment.
+ *
+ * @property title First line, e.g. "레벨 업! Lv. 6".
+ * @property lines What the event gave the user, one per line. May be empty.
+ */
+data class VillageNotice(val title: String, val lines: List<String> = emptyList()) {
+
+    companion object {
+        /** Lines shown when the bridge to the next land has just appeared. */
+        val NextLandLines = listOf("다음 땅을 열 수 있어요!", "다리를 눌러 보세요")
+
+        /**
+         * Notice for reaching [after]'s level from [oldLevel]. Lists what the new level makes
+         * possible, i.e. whose level condition was not met before and is met now:
+         *
+         * - Upgrades of opened lands, by name (the user has seen those lands).
+         * - The next land, without its name (the user may not have seen it), only when it
+         *   can really open now: the land before it is finished and the leaves are enough.
+         *   Then the bridge appears, and the notice points to it.
+         */
+        fun levelUp(oldLevel: Int, after: VillageProgress, lands: List<VillageRegion>): VillageNotice {
+            val reached = (oldLevel + 1)..after.level
+            val upgrades = lands.filter { it.nextUpgrade?.level in reached }.map { "${it.name} 강화 가능!" }
+            val nextLevel = lands.nextLockedIndex()?.let { lands[it].unlock?.level }
+            val nextLand = if (nextLevel in reached && lands.canOpenNext(after)) NextLandLines else emptyList()
+            return VillageNotice("레벨 업! Lv. ${after.level}", upgrades + nextLand)
+        }
+
+        /** Notice for opening [land] (already opened): it can now hold its first resident. */
+        fun opened(land: VillageRegion): VillageNotice =
+            VillageNotice("새 땅 열림!", listOf("주민 ${land.residentSlots}명 배치 가능!"))
+
+        /**
+         * Notice for raising [land] (already upgraded) one stage: it can hold one more resident.
+         * If that finished the land and the next land can now open ([opensNext]), says so too.
+         */
+        fun upgraded(land: VillageRegion, opensNext: Boolean = false): VillageNotice = VillageNotice(
+            "땅 강화 완료!",
+            listOf("${land.name} → ${land.stage.label}", "주민 수 증가! 최대 ${land.residentSlots}명") +
+                if (opensNext) NextLandLines else emptyList()
+        )
+    }
+}
