@@ -78,6 +78,8 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -106,10 +108,13 @@ private val Green = Color(0xFF73C33B)
  * after that land opens; tapping it slides to the next land. A level-up (from a new
  * [progress]) and an opening or upgrade each pop up a short notice.
  *
+ * The village (opened lands, stages, leaves, where the character is) is saved on the phone
+ * with [VillageStore], so it stays after the app is closed, and is kept through rotation.
+ *
  * @param onBack Returns to the test home. There is no button for it: the phone's back key calls it.
  * @param progress Level and affinity from the residents. Defaults to [VillageProgress.Sample]
- *   until the data sources are agreed in issue #4. Only a progress ahead of the current one
- *   is applied.
+ *   until the data sources are agreed in issue #4. Only a progress ahead of the saved one is
+ *   applied, so a saved village is not pulled back to the sample.
  * @param character "boy" or "girl", the character chosen in onboarding.
  */
 @Composable
@@ -122,21 +127,27 @@ fun WorldScreen(
     val characterBitmap = ImageBitmap.imageResource(
         if (character == "girl") R.drawable.character_girl else R.drawable.character_boy
     )
-    var current by remember { mutableStateOf(progress) }
-    var lands by remember { mutableStateOf(VillageRegion.Start) }
-    var notice by remember { mutableStateOf<VillageNotice?>(null) }
+    val context = LocalContext.current
+    val store = remember(context) { VillageStore(context) }
+    // Saveable: kept when the activity is rebuilt on rotation. The saved village is read once.
+    val saved = remember(store) { store.load() }
+    var current by rememberSaveable(stateSaver = ProgressSaver) { mutableStateOf(saved?.progress ?: progress) }
+    var lands by rememberSaveable(stateSaver = LandsSaver) { mutableStateOf(saved?.lands ?: VillageRegion.Start) }
     // The one main character lives on a single land. It moves only after a swipe has fully
     // settled on an open land, so a half-swiped screen never shows two characters.
-    var characterPage by remember { mutableIntStateOf(0) }
-    val pagerState = rememberPagerState { lands.size }
+    var characterPage by rememberSaveable { mutableIntStateOf(saved?.characterPage ?: 0) }
+    var notice by remember { mutableStateOf<VillageNotice?>(null) }
+    // Opens on the land the character is on. The pager keeps its page through rotation itself.
+    val pagerState = rememberPagerState(initialPage = characterPage) { lands.size }
+    LaunchedEffect(current, lands, characterPage) { store.save(VillageState(current, lands, characterPage)) }
     LaunchedEffect(pagerState.settledPage, lands) {
         if (lands[pagerState.settledPage].isUnlocked) characterPage = pagerState.settledPage
     }
     val scope = rememberCoroutineScope()
     val nextLocked = lands.nextLockedIndex()
 
-    // New affinity from the caller (residents, later) raises the level here. Leaves are kept, and
-    // an older progress is ignored.
+    // New affinity from the caller (residents, later) raises the level here. Leaves are kept as
+    // saved, and an older progress (e.g. the sample after a restart) is ignored.
     LaunchedEffect(progress.level, progress.affinity) {
         val ahead = progress.level > current.level ||
             (progress.level == current.level && progress.affinity > current.affinity)
@@ -197,7 +208,7 @@ fun WorldScreen(
                 }
             )
         }
-        // Overlay without click handlers (except the buttons), so swipes still reach the pager.
+        // Overlay without click handlers (except the button), so swipes still reach the pager.
         Column(
             modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -560,6 +571,18 @@ private const val GatePulseMillis = 700
 
 /** Time for a land picture to fade into its next stage, in milliseconds. */
 private const val StageFadeMillis = 700
+
+/** Keeps the level, affinity and leaves through rotation. */
+private val ProgressSaver = Saver<VillageProgress, IntArray>(
+    save = { intArrayOf(it.level, it.affinity, it.leaves) },
+    restore = { VillageProgress(level = it[0], affinity = it[1], leaves = it[2]) }
+)
+
+/** Keeps the lands through rotation, in the same text form as [VillageStore]. */
+private val LandsSaver = Saver<List<VillageRegion>, String>(
+    save = { VillageCodec.encodeLands(it) },
+    restore = { VillageCodec.decodeLands(it) }
+)
 
 /** Time a level-up or upgrade notice stays on screen, in milliseconds. */
 private const val NoticeMillis = 2_200L
