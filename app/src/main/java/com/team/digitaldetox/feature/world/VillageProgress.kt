@@ -53,6 +53,17 @@ data class VillageProgress(
         return copy(level = newLevel, affinity = newAffinity.toInt())
     }
 
+    /**
+     * Returns the progress after spending [amount] leaves, or null if there are not enough.
+     * Spending never changes the level: the level only comes from affinity.
+     *
+     * @throws IllegalArgumentException If [amount] is negative.
+     */
+    fun spendLeaves(amount: Int): VillageProgress? {
+        require(amount >= 0) { "amount cannot be negative" }
+        return if (amount <= leaves) copy(leaves = leaves - amount) else null
+    }
+
     companion object {
         /** Example values taken from the village mockup (village_preview.png): Lv. 5, 320 / 500. */
         val Sample = VillageProgress(level = 5, affinity = 320, leaves = 1250)
