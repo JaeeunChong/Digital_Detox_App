@@ -56,8 +56,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -84,7 +96,9 @@ private val Green = Color(0xFF73C33B)
  * The first page is the home land with the character. The other pages are new lands that
  * open in order, without end (proposal 3 in issue #4). A new land starts barren and can be
  * opened and raised to normal and then good with level and leaves, and its picture changes
- * each time. The character moves to the open land the user stops on.
+ * each time. The character moves to the open land the user stops on. When the next land can
+ * be opened, a bridge appears on the land before it (glowing, with a NEW badge) and stays
+ * after that land opens; tapping it slides to the next land.
  *
  * @param onBack Returns to the test home. There is no button for it: the phone's back key calls it.
  * @param progress Level and affinity from the residents. Defaults to [VillageProgress.Sample]
@@ -111,6 +125,7 @@ fun WorldScreen(
     LaunchedEffect(pagerState.settledPage, lands) {
         if (lands[pagerState.settledPage].isUnlocked) characterPage = pagerState.settledPage
     }
+    val scope = rememberCoroutineScope()
     val nextLocked = lands.nextLockedIndex()
 
     // New affinity from the caller (residents, later) raises the level here. Leaves are kept, and
@@ -146,6 +161,15 @@ fun WorldScreen(
                 canOpen = page == nextLocked && lands.canOpenNext(current),
                 progress = current,
                 characterBitmap = characterBitmap,
+                bridge = lands.bridgeAt(page, current),
+                onBridgeClick = {
+                    scope.launch {
+                        pagerState.animateScrollToPage(
+                            page = page + 1,
+                            animationSpec = tween(durationMillis = GateScrollMillis, easing = FastOutSlowInEasing)
+                        )
+                    }
+                },
                 onUnlock = {
                     // Lands open in order, and only after the land before is finished.
                     change(page) { if (lands.canOpenNext(current)) it.unlock(current) else null }
@@ -213,6 +237,8 @@ private fun LandPage(
     canOpen: Boolean,
     progress: VillageProgress,
     characterBitmap: ImageBitmap,
+    bridge: Bridge,
+    onBridgeClick: () -> Unit,
     onUnlock: () -> Unit,
     onUpgrade: () -> Unit
 ) {
@@ -252,6 +278,23 @@ private fun LandPage(
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 48.dp)
             )
         }
+        // Only the home and good land pictures have a stream to bridge. A next land can open
+        // only after a good land, so barren and normal lands never need one.
+        val spot = when {
+            isHome -> HomeBridge
+            land.stage == LandStage.GOOD -> GoodBridge
+            else -> null
+        }
+        if (spot != null) {
+            AnimatedVisibility(
+                visible = bridge != Bridge.NONE,
+                modifier = Modifier.fillMaxSize(),
+                enter = fadeIn(tween(BridgeAppearMillis)),
+                exit = fadeOut(tween(150))
+            ) {
+                BridgeOnImage(spot, isNew = bridge == Bridge.NEW, onClick = onBridgeClick)
+            }
+        }
     }
 }
 
@@ -277,6 +320,75 @@ private fun LandImage(@DrawableRes image: Int) {
         contentDescription = null,
         modifier = Modifier.fillMaxSize(),
         contentScale = ContentScale.FillBounds
+    )
+}
+
+/**
+ * Draws the bridge over its [spot] on a stretched land picture. While [isNew], it pops in,
+ * glows and has a NEW badge above it. Tapping it moves to the next land.
+ */
+@Composable
+private fun AnimatedVisibilityScope.BridgeOnImage(spot: BridgeSpot, isNew: Boolean, onClick: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val box = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+        val topLeft = stretchPoint(spot.topLeft, box)
+        val bottomRight = stretchPoint(spot.bottomRight, box)
+        val density = LocalDensity.current
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()) }
+                .size(
+                    width = with(density) { (bottomRight.x - topLeft.x).toDp() },
+                    height = with(density) { (bottomRight.y - topLeft.y).toDp() }
+                )
+                .animateEnterExit(enter = scaleIn(initialScale = 0.5f, animationSpec = tween(BridgeAppearMillis)))
+                .clickable(onClickLabel = "다음 땅으로 이동", role = Role.Button, onClick = onClick)
+                .semantics {
+                    contentDescription = if (isNew) "다리가 생겼어요. 다음 땅을 열 수 있어요" else "다음 땅으로 가는 다리"
+                }
+        ) {
+            if (isNew) PulsingGlow(Modifier.matchParentSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.8f })
+            Image(
+                painter = painterResource(R.drawable.world_bridge),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.FillBounds
+            )
+            if (isNew) {
+                Image(
+                    painter = painterResource(R.drawable.world_badge_new),
+                    contentDescription = null,
+                    modifier = Modifier.align(Alignment.TopCenter).offset(y = (-36).dp).size(width = 72.dp, height = 36.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Where the point [fraction] of a picture lands on screen when the picture is stretched over
+ * the whole [box] ([ContentScale.FillBounds]): the same fraction of the box.
+ */
+internal fun stretchPoint(fraction: Offset, box: Size): Offset =
+    Offset(fraction.x * box.width, fraction.y * box.height)
+
+/** Soft red light that brightens and fades forever, drawn behind a new bridge. */
+@Composable
+private fun PulsingGlow(modifier: Modifier = Modifier) {
+    val pulse = rememberInfiniteTransition(label = "gatePulse")
+    val glow by pulse.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = GatePulseMillis, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "gateGlow"
+    )
+    Box(
+        modifier
+            .graphicsLayer { alpha = glow }
+            .background(Brush.radialGradient(listOf(GateRed, GateRed.copy(alpha = 0.4f), Color.Transparent)))
     )
 }
 
@@ -354,8 +466,31 @@ private fun Modifier.paperPanel(): Modifier = this
     .border(2.5.dp, DarkEdge, RoundedCornerShape(20.dp))
     .padding(horizontal = 24.dp, vertical = 16.dp)
 
+/**
+ * Where the bridge goes on a land picture: its top-left and bottom-right corners, as fractions
+ * of the picture width and height.
+ */
+private class BridgeSpot(val topLeft: Offset, val bottomRight: Offset)
+
+/** Bridge over the stream in world_land_home.webp (the main screen), where the designer drew it. */
+private val HomeBridge = BridgeSpot(Offset(0.687f, 0.489f), Offset(0.880f, 0.544f))
+
+/** Bridge over the stream in world_land_good.webp, where the designer drew it. */
+private val GoodBridge = BridgeSpot(Offset(0.744f, 0.440f), Offset(0.972f, 0.500f))
+
+/** Time for a new bridge to pop in, in milliseconds. */
+private const val BridgeAppearMillis = 500
+
+private val GateRed = Color(0xFFE53935)
+
 /** Dark layer over a locked land. */
 private val LockedDim = Color.Black.copy(alpha = 0.45f)
+
+/** Time for the slide to the next land after tapping the bridge, in milliseconds. */
+private const val GateScrollMillis = 900
+
+/** Time for the light to brighten once (the same time again to fade), in milliseconds. */
+private const val GatePulseMillis = 700
 
 /** Time for a land picture to fade into its next stage, in milliseconds. */
 private const val StageFadeMillis = 700
