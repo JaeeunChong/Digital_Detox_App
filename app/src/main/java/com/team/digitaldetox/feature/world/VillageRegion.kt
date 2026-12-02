@@ -88,4 +88,94 @@ data class VillageRegion(
         val paid = progress.spendLeaves(cost.leaves) ?: return null
         return paid to copy(stage = nextStage)
     }
+
+    companion object {
+        /** The first land, open from the start and already good. */
+        val Home = VillageRegion(
+            name = "숲속 마을", unlock = null, upgrades = emptyList(),
+            isUnlocked = true, stage = LandStage.GOOD
+        )
+
+        /**
+         * The [number]-th new land (1, 2, 3, ...). There is no last land: each one is made from
+         * its number when the one before it opens.
+         *
+         * Land n opens at Lv. 5n for 500 × (1 + 2 + … + n) leaves, becomes normal at Lv. 5n for
+         * 300 + 500 × (n - 1), and good at Lv. 5n + 1 for 600 × n. Opening the first land at
+         * Lv. 5 was agreed in the meeting; the other numbers are placeholders until issue #4.
+         *
+         * @throws IllegalArgumentException If [number] is less than 1.
+         */
+        fun newLand(number: Int): VillageRegion {
+            require(number >= 1) { "number must be at least 1" }
+            val level = 5 * number
+            return VillageRegion(
+                name = "새 땅 $number",
+                unlock = Requirement(level = level, leaves = 500 * number * (number + 1) / 2),
+                upgrades = listOf(
+                    Requirement(level = level, leaves = 300 + 500 * (number - 1)),
+                    Requirement(level = level + 1, leaves = 600 * number)
+                ),
+                isUnlocked = false
+            )
+        }
+
+        /** Lands at the start: the home land and the first new land, still locked. */
+        val Start = listOf(Home, newLand(1))
+    }
+}
+
+/**
+ * Index of the land that can be opened next: the first locked land, as lands open in order.
+ * Null if every land is open.
+ */
+fun List<VillageRegion>.nextLockedIndex(): Int? = indexOfFirst { !it.isUnlocked }.takeIf { it >= 0 }
+
+/**
+ * True if the land just before the next locked land is open and fully upgraded (good).
+ * A new land can only be opened after the one before it is finished.
+ */
+fun List<VillageRegion>.previousIsFinished(): Boolean {
+    val next = nextLockedIndex() ?: return false
+    val previous = getOrNull(next - 1) ?: return false
+    return previous.isUnlocked && previous.stage == LandStage.GOOD
+}
+
+/** True if the next land can be opened now: the land before it is finished and [progress] meets its price. */
+fun List<VillageRegion>.canOpenNext(progress: VillageProgress): Boolean =
+    previousIsFinished() && nextLockedIndex()?.let { this[it].canUnlock(progress) } == true
+
+/** Residents that can be placed in the whole village: the sum over every open land. */
+fun List<VillageRegion>.residentSlots(): Int = sumOf { it.residentSlots }
+
+/**
+ * This list with one locked land at the end, adding the next new land if every land is open.
+ * Call it after opening a land so the village keeps growing without end.
+ */
+fun List<VillageRegion>.withNextLand(): List<VillageRegion> =
+    if (nextLockedIndex() != null) this else this + VillageRegion.newLand(number = size)
+
+/** The bridge from a land to the land after it. */
+enum class Bridge {
+    /** No bridge yet: the next land cannot be opened. */
+    NONE,
+
+    /** The bridge has just appeared: the next land can be opened now, but is not open yet. */
+    NEW,
+
+    /** The next land is open, so the bridge stays. */
+    BUILT
+}
+
+/**
+ * The bridge on the land at [page]. It appears only once the next land can be opened with
+ * [progress] ([Bridge.NEW]), and stays after that land opens ([Bridge.BUILT]).
+ */
+fun List<VillageRegion>.bridgeAt(page: Int, progress: VillageProgress): Bridge {
+    val next = getOrNull(page + 1) ?: return Bridge.NONE
+    return when {
+        next.isUnlocked -> Bridge.BUILT
+        page + 1 == nextLockedIndex() && canOpenNext(progress) -> Bridge.NEW
+        else -> Bridge.NONE
+    }
 }
