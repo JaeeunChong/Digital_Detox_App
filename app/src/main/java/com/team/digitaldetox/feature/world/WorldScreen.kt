@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.clickable
@@ -116,12 +117,16 @@ private val Green = Color(0xFF73C33B)
  *   until the data sources are agreed in issue #4. Only a progress ahead of the saved one is
  *   applied, so a saved village is not pulled back to the sample.
  * @param character "boy" or "girl", the character chosen in onboarding.
+ * @param nickname Name typed in onboarding, shown right of the level. Nothing is shown if blank.
+ *   Not passed from `AppNavGraph` yet: C does not edit common files, so the integration lead
+ *   connects it (`nickname = nickname` in the `world` route).
  */
 @Composable
 fun WorldScreen(
     onBack: () -> Unit,
     progress: VillageProgress = VillageProgress.Sample,
-    character: String = "boy"
+    character: String = "boy",
+    nickname: String = ""
 ) {
     // Decode the character once and share it: the PNG is large, so loading it twice wastes memory.
     val characterBitmap = ImageBitmap.imageResource(
@@ -223,7 +228,7 @@ fun WorldScreen(
                 LeafCounter(current.leaves)
             }
             Spacer(Modifier.height(12.dp))
-            LevelCard(current, characterBitmap, Modifier.align(Alignment.Start))
+            LevelCard(current, nickname, characterBitmap, Modifier.align(Alignment.Start))
         }
         // Covers the whole screen, but has no click handler, so swipes and taps pass through.
         NoticeOverlay(notice)
@@ -658,9 +663,9 @@ private fun LeafIcon(modifier: Modifier = Modifier) {
     Image(painter = painterResource(R.drawable.world_icon_leaf), contentDescription = null, modifier = modifier)
 }
 
-/** Level, cumulative affinity bar and affinity numbers next to the character portrait. */
+/** Nickname and level, cumulative affinity bar and affinity numbers next to the character portrait. */
 @Composable
-private fun LevelCard(progress: VillageProgress, characterBitmap: ImageBitmap, modifier: Modifier = Modifier) {
+private fun LevelCard(progress: VillageProgress, nickname: String, characterBitmap: ImageBitmap, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .widthIn(max = 260.dp)
@@ -679,7 +684,21 @@ private fun LevelCard(progress: VillageProgress, characterBitmap: ImageBitmap, m
             filterQuality = FilterQuality.None
         )
         Column(Modifier.weight(1f)) {
-            Text("Lv. ${progress.level}", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Lv. ${progress.level}", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                if (nickname.isNotBlank()) {
+                    // A long name is cut with "…" so the level always stays visible.
+                    Text(
+                        nickname,
+                        color = Ink,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+            }
             Box(
                 Modifier
                     .padding(vertical = 6.dp)
