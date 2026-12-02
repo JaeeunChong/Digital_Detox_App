@@ -15,6 +15,7 @@ fun HomeScreen(
     onActivityClick: () -> Unit,
     onWorldClick: () -> Unit,
     onInteractionClick: () -> Unit,
+    onShopClick: () -> Unit,
     onRecordClick: () -> Unit,
     onAchievementClick: () -> Unit,
     onPedometerClick: () -> Unit
@@ -34,30 +35,42 @@ fun HomeScreen(
 
         Text("공통 개발 환경 테스트")
 
+        // A. 디지털 디톡스
         Button(onClick = onUsageClick) {
             Text("A. 디지털 디톡스")
         }
 
+        // B. 활동 및 미션
         Button(onClick = onActivityClick) {
             Text("B. 활동 및 미션")
         }
 
+        // C. 마을 성장
         Button(onClick = onWorldClick) {
             Text("C. 마을 성장")
         }
 
+        // D. 캐릭터 상호작용
         Button(onClick = onInteractionClick) {
             Text("D. 캐릭터 상호작용")
         }
 
+        // E. 상점 - 팀원 #22 PR
+        Button(onClick = onShopClick) {
+            Text("E. 상점")
+        }
+
+        // J. 기록 - 내 기능
         Button(onClick = onRecordClick) {
             Text("J. 기록")
         }
 
+        // K. 업적 - 내 기능
         Button(onClick = onAchievementClick) {
             Text("K. 업적")
         }
 
+        // P. 만보기 테스트 - 내 기능
         Button(onClick = onPedometerClick) {
             Text("P. 만보기 테스트")
         }

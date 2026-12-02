@@ -35,7 +35,7 @@ fun InteractionScreen(onBack: () -> Unit) {
     ) {
         Text("D. 캐릭터 상호작용", style = MaterialTheme.typography.headlineMedium)
         Text("동물 주민", style = MaterialTheme.typography.titleLarge)
-        Text("주민별 미션 성공 버튼으로 대사와 보상을 확인해 보세요.")
+        Text("데모에서는 모든 주민을 보유한 상태예요. 주민을 눌러 오늘의 선물을 받으세요.")
         Resident.entries.forEach { resident ->
             ResidentReactionCard(resident)
         }

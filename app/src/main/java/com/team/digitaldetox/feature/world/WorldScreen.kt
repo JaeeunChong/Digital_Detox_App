@@ -47,6 +47,48 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.team.digitaldetox.R
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import androidx.compose.runtime.DisposableEffect
 
 // Same palette as the onboarding paper panels.
 private val Ink = Color(0xFF552B12)
@@ -56,30 +98,122 @@ private val BarTrack = Color(0xFFF5D9B8)
 private val Green = Color(0xFF73C33B)
 
 /**
- * C. Village screen: the village map with the level (affinity) card and leaf counter on top.
+ * C. Village screen: the village lands the user swipes through, with the level (affinity)
+ * card and leaf counter on top.
  *
- * @param onBack Returns to the test home.
- * @param progress Numbers to show. Defaults to [VillageProgress.Sample] until the data
- *   sources (residents' affinity, mission coins) are agreed in issue #4.
+ * The first page is the home land with the character. The other pages are new lands that
+ * open in order, without end (proposal 3 in issue #4). A new land starts barren and can be
+ * opened and raised to normal and then good with level and leaves, and its picture changes
+ * each time. The character moves to the open land the user stops on. When the next land can
+ * be opened, a bridge appears on the land before it (glowing, with a NEW badge) and stays
+ * after that land opens; tapping it slides to the next land. A level-up (from a new
+ * [progress]) and an opening or upgrade each pop up a short notice.
+ *
+ * The village (opened lands, stages, leaves, where the character is) is saved on the phone
+ * with [VillageStore], so it stays after the app is closed, and is kept through rotation.
+ *
+ * @param onBack Returns to the test home. There is no button for it: the phone's back key calls it.
+ * @param progress Level and affinity from the residents. Defaults to [VillageProgress.Sample]
+ *   until the data sources are agreed in issue #4. Only a progress ahead of the saved one is
+ *   applied, so a saved village is not pulled back to the sample.
  * @param character "boy" or "girl", the character chosen in onboarding.
+ * @param nickname Name typed in onboarding, shown right of the level. Nothing is shown if blank.
+ *   Not passed from `AppNavGraph` yet: C does not edit common files, so the integration lead
+ *   connects it (`nickname = nickname` in the `world` route).
  */
 @Composable
 fun WorldScreen(
     onBack: () -> Unit,
     progress: VillageProgress = VillageProgress.Sample,
-    character: String = "boy"
+    character: String = "boy",
+    nickname: String = ""
 ) {
     // Decode the character once and share it: the PNG is large, so loading it twice wastes memory.
     val characterBitmap = ImageBitmap.imageResource(
         if (character == "girl") R.drawable.character_girl else R.drawable.character_boy
     )
+    val context = LocalContext.current
+    val store = remember(context) { VillageStore(context) }
+    // Saveable: kept when the activity is rebuilt on rotation. The saved village is read once.
+    val saved = remember(store) { store.load() }
+    var current by rememberSaveable(stateSaver = ProgressSaver) { mutableStateOf(saved?.progress ?: progress) }
+    var lands by rememberSaveable(stateSaver = LandsSaver) { mutableStateOf(saved?.lands ?: VillageRegion.Start) }
+    // The one main character lives on a single land. It moves only after a swipe has fully
+    // settled on an open land, so a half-swiped screen never shows two characters.
+    var characterPage by rememberSaveable { mutableIntStateOf(saved?.characterPage ?: 0) }
+    var notice by remember { mutableStateOf<VillageNotice?>(null) }
+    // Opens on the land the character is on. The pager keeps its page through rotation itself.
+    val pagerState = rememberPagerState(initialPage = characterPage) { lands.size }
+    LaunchedEffect(current, lands, characterPage) { store.save(VillageState(current, lands, characterPage)) }
+    LaunchedEffect(pagerState.settledPage, lands) {
+        if (lands[pagerState.settledPage].isUnlocked) characterPage = pagerState.settledPage
+    }
+    val scope = rememberCoroutineScope()
+    val nextLocked = lands.nextLockedIndex()
+
+    // New affinity from the caller (residents, later) raises the level here. Leaves are kept as
+    // saved, and an older progress (e.g. the sample after a restart) is ignored.
+    LaunchedEffect(progress.level, progress.affinity) {
+        val ahead = progress.level > current.level ||
+            (progress.level == current.level && progress.affinity > current.affinity)
+        if (!ahead) return@LaunchedEffect
+        val after = current.copy(level = progress.level, affinity = progress.affinity)
+        if (after.level > current.level) notice = VillageNotice.levelUp(current.level, after, lands)
+        current = after
+    }
+    // Each notice stays for a moment, then hides by itself.
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            delay(NoticeMillis)
+            notice = null
+        }
+    }
+
+    /** Applies an unlock or upgrade to the land on [page] if it succeeds. */
+    fun change(page: Int, action: (VillageRegion) -> Pair<VillageProgress, VillageRegion>?): VillageRegion? =
+        action(lands[page])?.let { (paid, land) ->
+            current = paid
+            // After an opening, the next land is added, so there is always one more to open.
+            lands = lands.toMutableList().also { it[page] = land }.withNextLand()
+            land
+        }
+
+    BackHandler(onBack = onBack)
+    KeepPortrait()
+
     Box(Modifier.fillMaxSize()) {
-        Image(
-            painter = painterResource(R.drawable.village_background),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
-        )
+        // The pager keeps its own drag handling, so the user can also swipe between lands.
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+            LandPage(
+                land = lands[page],
+                isHome = page == 0,
+                showCharacter = page == characterPage,
+                isNextToOpen = page == nextLocked,
+                previousFinished = lands.previousIsFinished(),
+                canOpen = page == nextLocked && lands.canOpenNext(current),
+                progress = current,
+                characterBitmap = characterBitmap,
+                bridge = lands.bridgeAt(page, current),
+                onBridgeClick = {
+                    scope.launch {
+                        pagerState.animateScrollToPage(
+                            page = page + 1,
+                            animationSpec = tween(durationMillis = GateScrollMillis, easing = FastOutSlowInEasing)
+                        )
+                    }
+                },
+                onUnlock = {
+                    // Lands open in order, and only after the land before is finished.
+                    change(page) { if (lands.canOpenNext(current)) it.unlock(current) else null }
+                        ?.let { notice = VillageNotice.opened(it) }
+                },
+                onUpgrade = {
+                    change(page) { it.upgrade(current) }
+                        ?.let { notice = VillageNotice.upgraded(it, opensNext = lands.canOpenNext(current)) }
+                }
+            )
+        }
+        // Overlay without click handlers (except the button), so swipes still reach the pager.
         Column(
             modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -91,24 +225,379 @@ fun WorldScreen(
                     modifier = Modifier.height(36.dp)
                 )
                 Spacer(Modifier.weight(1f))
-                LeafCounter(progress.leaves)
+                LeafCounter(current.leaves)
             }
             Spacer(Modifier.height(12.dp))
-            LevelCard(progress, characterBitmap, Modifier.align(Alignment.Start))
-            Spacer(Modifier.weight(1f))
-            BouncingCharacter(characterBitmap)
-            Spacer(Modifier.weight(1f))
-            Button(onClick = onBack) { Text("홈으로 돌아가기") }
+            LevelCard(current, nickname, characterBitmap, Modifier.align(Alignment.Start))
+        }
+        // Covers the whole screen, but has no click handler, so swipes and taps pass through.
+        NoticeOverlay(notice)
+    }
+}
+
+/**
+ * Keeps the phone upright while the village is open, because the land pictures are tall (9:20).
+ * The orientation from before is put back when the village closes, so other screens are not
+ * changed (an app-wide setting would need the common AndroidManifest.xml).
+ */
+@Composable
+private fun KeepPortrait() {
+    val activity = LocalContext.current.findActivity() ?: return
+    DisposableEffect(activity) {
+        val before = activity.requestedOrientation
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        onDispose {
+            // Not while the activity is being rebuilt, or it would turn back and forth.
+            if (!activity.isChangingConfigurations) activity.requestedOrientation = before
         }
     }
 }
+
+/** The activity this context belongs to, or null if there is none. */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
+ * Dims the whole screen and shows [notice] in the middle in large white text. Keeps the last
+ * notice while it fades out, and reads it aloud once.
+ */
+@Composable
+private fun NoticeOverlay(notice: VillageNotice?) {
+    // Plain holder, not state: it only remembers the text for the fade-out after notice becomes null.
+    val last = remember { arrayOfNulls<VillageNotice>(1) }
+    if (notice != null) last[0] = notice
+    AnimatedVisibility(
+        visible = notice != null,
+        modifier = Modifier.fillMaxSize(),
+        enter = fadeIn(tween(250)),
+        exit = fadeOut(tween(400))
+    ) {
+        val current = last[0] ?: return@AnimatedVisibility
+        Box(Modifier.fillMaxSize().background(NoticeDim), contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 32.dp)
+                    // The text pops in slightly larger than the dim layer fades in.
+                    .animateEnterExit(enter = scaleIn(initialScale = 0.7f, animationSpec = tween(350)))
+                    .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(current.title, color = NoticeTitle, fontSize = 32.sp, fontWeight = FontWeight.Black, style = NoticeShadow)
+                current.lines.forEach {
+                    Text(it, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, style = NoticeShadow)
+                }
+            }
+        }
+    }
+}
+
+/** See-through dark layer behind a notice. */
+private val NoticeDim = Color.Black.copy(alpha = 0.5f)
+
+/** Warm yellow for the notice title, so it stands out from the white lines. */
+private val NoticeTitle = Color(0xFFFFE27A)
+
+/** Soft shadow so the white text stays readable on light parts of the land. */
+private val NoticeShadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 3f), blurRadius = 6f))
+
+/**
+ * One swipe page. The land the character is on shows it, popping in when it arrives. A locked land shows the barren land
+ * it will start as, dimmed, with its condition. An opened land shows its current stage
+ * picture (fading to the new picture after an upgrade) and the next upgrade.
+ */
+@Composable
+private fun LandPage(
+    land: VillageRegion,
+    isHome: Boolean,
+    showCharacter: Boolean,
+    isNextToOpen: Boolean,
+    previousFinished: Boolean,
+    canOpen: Boolean,
+    progress: VillageProgress,
+    characterBitmap: ImageBitmap,
+    bridge: Bridge,
+    onBridgeClick: () -> Unit,
+    onUnlock: () -> Unit,
+    onUpgrade: () -> Unit
+) {
+    Box(Modifier.fillMaxSize()) {
+        if (isHome) {
+            LandImage(HomeImage)
+        } else {
+            Crossfade(targetState = land.stage, animationSpec = tween(StageFadeMillis), label = "landStage") {
+                LandImage(stageImage(it))
+            }
+        }
+        AnimatedVisibility(
+            visible = showCharacter,
+            modifier = Modifier.align(Alignment.Center),
+            enter = fadeIn(tween(250)) + scaleIn(initialScale = 0.6f, animationSpec = tween(350)),
+            exit = fadeOut(tween(150))
+        ) {
+            BouncingCharacter(characterBitmap)
+        }
+        when {
+            isHome -> Unit
+            !land.isUnlocked -> {
+                Box(Modifier.fillMaxSize().background(LockedDim))
+                LockPanel(
+                    land = land,
+                    isNextToOpen = isNextToOpen,
+                    previousFinished = previousFinished,
+                    canUnlock = canOpen,
+                    onUnlock = onUnlock,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
+            else -> StagePanel(
+                land = land,
+                canUpgrade = land.canUpgrade(progress),
+                onUpgrade = onUpgrade,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 48.dp)
+            )
+        }
+        // Only the home and good land pictures have a stream to bridge. A next land can open
+        // only after a good land, so barren and normal lands never need one.
+        val spot = when {
+            isHome -> HomeBridge
+            land.stage == LandStage.GOOD -> GoodBridge
+            else -> null
+        }
+        if (spot != null) {
+            AnimatedVisibility(
+                visible = bridge != Bridge.NONE,
+                modifier = Modifier.fillMaxSize(),
+                enter = fadeIn(tween(BridgeAppearMillis)),
+                exit = fadeOut(tween(150))
+            ) {
+                BridgeOnImage(spot, isNew = bridge == Bridge.NEW, onClick = onBridgeClick)
+            }
+        }
+    }
+}
+
+@DrawableRes
+private val HomeImage = R.drawable.world_land_home
+
+@DrawableRes
+private fun stageImage(stage: LandStage): Int = when (stage) {
+    LandStage.BARREN -> R.drawable.world_land_barren
+    LandStage.NORMAL -> R.drawable.world_land_normal
+    LandStage.GOOD -> R.drawable.world_land_good
+}
+
+/**
+ * A land picture filling the whole page, nothing cut off. The home and good land pictures are
+ * 9:20 like most phones, so they are barely stretched. The barren and normal pictures are
+ * still 9:16 and are stretched up and down (about 25%) until 9:20 ones arrive from the designer.
+ */
+@Composable
+private fun LandImage(@DrawableRes image: Int) {
+    Image(
+        painter = painterResource(image),
+        contentDescription = null,
+        modifier = Modifier.fillMaxSize(),
+        contentScale = ContentScale.FillBounds
+    )
+}
+
+/**
+ * Draws the bridge over its [spot] on a stretched land picture. While [isNew], it pops in,
+ * glows and has a NEW badge above it. Tapping it moves to the next land.
+ */
+@Composable
+private fun AnimatedVisibilityScope.BridgeOnImage(spot: BridgeSpot, isNew: Boolean, onClick: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val box = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+        val topLeft = stretchPoint(spot.topLeft, box)
+        val bottomRight = stretchPoint(spot.bottomRight, box)
+        val density = LocalDensity.current
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()) }
+                .size(
+                    width = with(density) { (bottomRight.x - topLeft.x).toDp() },
+                    height = with(density) { (bottomRight.y - topLeft.y).toDp() }
+                )
+                .animateEnterExit(enter = scaleIn(initialScale = 0.5f, animationSpec = tween(BridgeAppearMillis)))
+                .clickable(onClickLabel = "다음 땅으로 이동", role = Role.Button, onClick = onClick)
+                .semantics {
+                    contentDescription = if (isNew) "다리가 생겼어요. 다음 땅을 열 수 있어요" else "다음 땅으로 가는 다리"
+                }
+        ) {
+            if (isNew) PulsingGlow(Modifier.matchParentSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.8f })
+            Image(
+                painter = painterResource(R.drawable.world_bridge),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.FillBounds
+            )
+            if (isNew) {
+                Image(
+                    painter = painterResource(R.drawable.world_badge_new),
+                    contentDescription = null,
+                    modifier = Modifier.align(Alignment.TopCenter).offset(y = (-36).dp).size(width = 72.dp, height = 36.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Where the point [fraction] of a picture lands on screen when the picture is stretched over
+ * the whole [box] ([ContentScale.FillBounds]): the same fraction of the box.
+ */
+internal fun stretchPoint(fraction: Offset, box: Size): Offset =
+    Offset(fraction.x * box.width, fraction.y * box.height)
+
+/** Soft red light that brightens and fades forever, drawn behind a new bridge. */
+@Composable
+private fun PulsingGlow(modifier: Modifier = Modifier) {
+    val pulse = rememberInfiniteTransition(label = "gatePulse")
+    val glow by pulse.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = GatePulseMillis, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "gateGlow"
+    )
+    Box(
+        modifier
+            .graphicsLayer { alpha = glow }
+            .background(Brush.radialGradient(listOf(GateRed, GateRed.copy(alpha = 0.4f), Color.Transparent)))
+    )
+}
+
+/** Lock, open condition and open button for a locked land. */
+@Composable
+private fun LockPanel(
+    land: VillageRegion,
+    isNextToOpen: Boolean,
+    previousFinished: Boolean,
+    canUnlock: Boolean,
+    onUnlock: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cost = land.unlock ?: return
+    Column(
+        modifier = modifier.paperPanel(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Image(
+            painter = painterResource(R.drawable.world_icon_lock),
+            contentDescription = "잠긴 땅",
+            modifier = Modifier.size(width = 40.dp, height = 45.dp)
+        )
+        Text(land.name, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black)
+        CostText(cost)
+        Button(onClick = onUnlock, enabled = canUnlock) { Text("땅 열기") }
+        when {
+            !isNextToOpen -> Text("앞의 땅을 먼저 열어야 해요", color = Ink, fontSize = 13.sp)
+            !previousFinished -> Text("앞 땅을 좋은 땅까지 가꾸면 열 수 있어요", color = Ink, fontSize = 13.sp)
+            !canUnlock -> Text("조건을 채우면 열 수 있어요", color = Ink, fontSize = 13.sp)
+        }
+    }
+}
+
+/** Current stage of an opened land and the button to raise it one stage. */
+@Composable
+private fun StagePanel(land: VillageRegion, canUpgrade: Boolean, onUpgrade: () -> Unit, modifier: Modifier = Modifier) {
+    val cost = land.nextUpgrade
+    val next = land.stage.next
+    Column(
+        modifier = modifier.paperPanel(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(land.stage.label, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Black)
+        Text("주민 최대 ${land.residentSlots}명", color = Ink, fontSize = 14.sp)
+        if (cost != null && next != null) {
+            CostText(cost)
+            Button(onClick = onUpgrade, enabled = canUpgrade) { Text("${next.label}으로 가꾸기") }
+        }
+    }
+}
+
+/** "Lv. 5 + (leaf) 500", read aloud as one sentence. */
+@Composable
+private fun CostText(cost: Requirement) {
+    Row(
+        modifier = Modifier.clearAndSetSemantics {
+            contentDescription = "레벨 ${cost.level}, 나뭇잎 ${formatLeaves(cost.leaves)} 개 필요"
+        },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text("Lv. ${cost.level} +", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        LeafIcon(Modifier.size(18.dp))
+        Text(formatLeaves(cost.leaves), color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Paper card look shared by the panels on a land. */
+private fun Modifier.paperPanel(): Modifier = this
+    .clip(RoundedCornerShape(20.dp))
+    .background(Paper)
+    .border(2.5.dp, DarkEdge, RoundedCornerShape(20.dp))
+    .padding(horizontal = 24.dp, vertical = 16.dp)
+
+/**
+ * Where the bridge goes on a land picture: its top-left and bottom-right corners, as fractions
+ * of the picture width and height.
+ */
+private class BridgeSpot(val topLeft: Offset, val bottomRight: Offset)
+
+/** Bridge over the stream in world_land_home.webp (the main screen), where the designer drew it. */
+private val HomeBridge = BridgeSpot(Offset(0.687f, 0.489f), Offset(0.880f, 0.544f))
+
+/** Bridge over the stream in world_land_good.webp, where the designer drew it. */
+private val GoodBridge = BridgeSpot(Offset(0.744f, 0.440f), Offset(0.972f, 0.500f))
+
+/** Time for a new bridge to pop in, in milliseconds. */
+private const val BridgeAppearMillis = 500
+
+private val GateRed = Color(0xFFE53935)
+
+/** Dark layer over a locked land. */
+private val LockedDim = Color.Black.copy(alpha = 0.45f)
+
+/** Time for the slide to the next land after tapping the bridge, in milliseconds. */
+private const val GateScrollMillis = 900
+
+/** Time for the light to brighten once (the same time again to fade), in milliseconds. */
+private const val GatePulseMillis = 700
+
+/** Time for a land picture to fade into its next stage, in milliseconds. */
+private const val StageFadeMillis = 700
+
+/** Keeps the level, affinity and leaves through rotation. */
+private val ProgressSaver = Saver<VillageProgress, IntArray>(
+    save = { intArrayOf(it.level, it.affinity, it.leaves) },
+    restore = { VillageProgress(level = it[0], affinity = it[1], leaves = it[2]) }
+)
+
+/** Keeps the lands through rotation, in the same text form as [VillageStore]. */
+private val LandsSaver = Saver<List<VillageRegion>, String>(
+    save = { VillageCodec.encodeLands(it) },
+    restore = { VillageCodec.decodeLands(it) }
+)
+
+/** Time a level-up or upgrade notice stays on screen, in milliseconds. */
+private const val NoticeMillis = 2_200L
 
 /**
  * Village character that bobs in place forever: the body squashes down and stretches back
  * while the feet stay on the ground. Uses the existing image (no extra frames).
  */
 @Composable
-private fun BouncingCharacter(characterBitmap: ImageBitmap) {
+private fun BouncingCharacter(characterBitmap: ImageBitmap, modifier: Modifier = Modifier) {
     val bounce = rememberInfiniteTransition(label = "characterBounce")
     val heightScale by bounce.animateFloat(
         initialValue = 1f,
@@ -122,8 +611,8 @@ private fun BouncingCharacter(characterBitmap: ImageBitmap) {
     Image(
         bitmap = characterBitmap,
         contentDescription = "마을에 있는 캐릭터",
-        modifier = Modifier
-            .size(140.dp)
+        modifier = modifier
+            .size(CharacterSize)
             // Scale in the draw phase only, so the layout around the character stays still.
             .graphicsLayer {
                 transformOrigin = TransformOrigin(pivotFractionX = 0.5f, pivotFractionY = FeetLine)
@@ -132,6 +621,9 @@ private fun BouncingCharacter(characterBitmap: ImageBitmap) {
         filterQuality = FilterQuality.None
     )
 }
+
+/** Size of the character on the home land, about the size of the tent in the picture. */
+private val CharacterSize = 96.dp
 
 /** Height of the character at the lowest point of a bob (1.0 = normal height). */
 private const val SquashedHeightScale = 0.94f
@@ -155,20 +647,25 @@ private fun LeafCounter(leaves: Int) {
             .background(Paper)
             .border(2.5.dp, DarkEdge, RoundedCornerShape(50))
             .padding(horizontal = 14.dp, vertical = 6.dp)
-            // Read as one phrase; the emoji and number inside are not read again.
+            // Read as one phrase; the icon and number inside are not read again.
             .clearAndSetSemantics { contentDescription = "나뭇잎 $text 개" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // TODO: replace with a leaf icon from the designer.
-        Text("🍃", fontSize = 20.sp)
+        LeafIcon(Modifier.size(24.dp))
         Text(text, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black)
     }
 }
 
-/** Level, cumulative affinity bar and affinity numbers next to the character portrait. */
+/** Leaf currency icon (world_icon_leaf.webp). Decorative: the text next to it says the amount. */
 @Composable
-private fun LevelCard(progress: VillageProgress, characterBitmap: ImageBitmap, modifier: Modifier = Modifier) {
+private fun LeafIcon(modifier: Modifier = Modifier) {
+    Image(painter = painterResource(R.drawable.world_icon_leaf), contentDescription = null, modifier = modifier)
+}
+
+/** Nickname and level, cumulative affinity bar and affinity numbers next to the character portrait. */
+@Composable
+private fun LevelCard(progress: VillageProgress, nickname: String, characterBitmap: ImageBitmap, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .widthIn(max = 260.dp)
@@ -187,7 +684,21 @@ private fun LevelCard(progress: VillageProgress, characterBitmap: ImageBitmap, m
             filterQuality = FilterQuality.None
         )
         Column(Modifier.weight(1f)) {
-            Text("Lv. ${progress.level}", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Lv. ${progress.level}", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                if (nickname.isNotBlank()) {
+                    // A long name is cut with "…" so the level always stays visible.
+                    Text(
+                        nickname,
+                        color = Ink,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+            }
             Box(
                 Modifier
                     .padding(vertical = 6.dp)

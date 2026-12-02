@@ -22,6 +22,7 @@ import com.team.digitaldetox.feature.onboarding.SleepSetupScreen
 import com.team.digitaldetox.feature.pedometer.PedometerScreen
 import com.team.digitaldetox.feature.record.RecordPreviewData
 import com.team.digitaldetox.feature.record.RecordScreen
+import com.team.digitaldetox.feature.shop.ShopScreen
 import com.team.digitaldetox.feature.start.StartScreen
 import com.team.digitaldetox.feature.usage.UsageScreen
 import com.team.digitaldetox.feature.world.WorldScreen
@@ -31,6 +32,7 @@ fun AppNavGraph() {
 
     val navController = rememberNavController()
 
+    // 온보딩에서 선택한 사용자 정보
     var nickname by rememberSaveable {
         mutableStateOf("")
     }
@@ -109,6 +111,9 @@ fun AppNavGraph() {
                 onInteractionClick = {
                     navController.navigate("interaction")
                 },
+                onShopClick = {
+                    navController.navigate("shop")
+                },
                 onRecordClick = {
                     navController.navigate("records")
                 },
@@ -158,7 +163,16 @@ fun AppNavGraph() {
             )
         }
 
-        // J. 기록
+        // E. 상점 - PR #22
+        composable("shop") {
+            ShopScreen(
+                onBack = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        // J. 기록 (활동일지)
         composable("records") {
             RecordScreen(
                 onBack = {
