@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,6 +46,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.team.digitaldetox.R
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.setValue
+import androidx.annotation.DrawableRes
+import androidx.compose.ui.geometry.Size
 
 // Same palette as the onboarding paper panels.
 private val Ink = Color(0xFF552B12)
@@ -56,11 +61,15 @@ private val BarTrack = Color(0xFFF5D9B8)
 private val Green = Color(0xFF73C33B)
 
 /**
- * C. Village screen: the village map with the level (affinity) card and leaf counter on top.
+ * C. Village screen: the village lands the user swipes through, with the level (affinity)
+ * card and leaf counter on top.
  *
- * @param onBack Returns to the test home.
- * @param progress Numbers to show. Defaults to [VillageProgress.Sample] until the data
- *   sources (residents' affinity, mission coins) are agreed in issue #4.
+ * The first page is the home land with the character. The other pages are new lands that
+ * open in order, without end (proposal 3 in issue #4).
+ *
+ * @param onBack Returns to the test home. There is no button for it: the phone's back key calls it.
+ * @param progress Level, affinity and leaves to show. Defaults to [VillageProgress.Sample] until
+ *   the data sources are agreed in issue #4.
  * @param character "boy" or "girl", the character chosen in onboarding.
  */
 @Composable
@@ -73,13 +82,22 @@ fun WorldScreen(
     val characterBitmap = ImageBitmap.imageResource(
         if (character == "girl") R.drawable.character_girl else R.drawable.character_boy
     )
+    val lands = VillageRegion.Start
+    val pagerState = rememberPagerState { lands.size }
+
+    BackHandler(onBack = onBack)
+
     Box(Modifier.fillMaxSize()) {
-        Image(
-            painter = painterResource(R.drawable.village_background),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
-        )
+        // The pager keeps its own drag handling, so the user can swipe between lands.
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+            LandPage(
+                land = lands[page],
+                isHome = page == 0,
+                showCharacter = page == 0,
+                characterBitmap = characterBitmap
+            )
+        }
+        // Overlay without click handlers, so swipes still reach the pager.
         Column(
             modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -95,20 +113,57 @@ fun WorldScreen(
             }
             Spacer(Modifier.height(12.dp))
             LevelCard(progress, characterBitmap, Modifier.align(Alignment.Start))
-            Spacer(Modifier.weight(1f))
-            BouncingCharacter(characterBitmap)
-            Spacer(Modifier.weight(1f))
-            Button(onClick = onBack) { Text("홈으로 돌아가기") }
         }
     }
 }
+
+/**
+ * One swipe page: the land picture, the character on the home land, and a dark layer over a
+ * locked land (it shows the barren land it will start as).
+ */
+@Composable
+private fun LandPage(land: VillageRegion, isHome: Boolean, showCharacter: Boolean, characterBitmap: ImageBitmap) {
+    Box(Modifier.fillMaxSize()) {
+        LandImage(if (isHome) HomeImage else stageImage(land.stage))
+        if (showCharacter) BouncingCharacter(characterBitmap, Modifier.align(Alignment.Center))
+        if (!isHome && !land.isUnlocked) Box(Modifier.fillMaxSize().background(LockedDim))
+    }
+}
+
+@DrawableRes
+private val HomeImage = R.drawable.world_land_home
+
+@DrawableRes
+private fun stageImage(stage: LandStage): Int = when (stage) {
+    LandStage.BARREN -> R.drawable.world_land_barren
+    LandStage.NORMAL -> R.drawable.world_land_normal
+    LandStage.GOOD -> R.drawable.world_land_good
+}
+
+/**
+ * A land picture filling the whole page, nothing cut off. The home and good land pictures are
+ * 9:20 like most phones, so they are barely stretched. The barren and normal pictures are
+ * still 9:16 and are stretched up and down (about 25%) until 9:20 ones arrive from the designer.
+ */
+@Composable
+private fun LandImage(@DrawableRes image: Int) {
+    Image(
+        painter = painterResource(image),
+        contentDescription = null,
+        modifier = Modifier.fillMaxSize(),
+        contentScale = ContentScale.FillBounds
+    )
+}
+
+/** Dark layer over a locked land. */
+private val LockedDim = Color.Black.copy(alpha = 0.45f)
 
 /**
  * Village character that bobs in place forever: the body squashes down and stretches back
  * while the feet stay on the ground. Uses the existing image (no extra frames).
  */
 @Composable
-private fun BouncingCharacter(characterBitmap: ImageBitmap) {
+private fun BouncingCharacter(characterBitmap: ImageBitmap, modifier: Modifier = Modifier) {
     val bounce = rememberInfiniteTransition(label = "characterBounce")
     val heightScale by bounce.animateFloat(
         initialValue = 1f,
@@ -122,8 +177,8 @@ private fun BouncingCharacter(characterBitmap: ImageBitmap) {
     Image(
         bitmap = characterBitmap,
         contentDescription = "마을에 있는 캐릭터",
-        modifier = Modifier
-            .size(140.dp)
+        modifier = modifier
+            .size(CharacterSize)
             // Scale in the draw phase only, so the layout around the character stays still.
             .graphicsLayer {
                 transformOrigin = TransformOrigin(pivotFractionX = 0.5f, pivotFractionY = FeetLine)
@@ -132,6 +187,9 @@ private fun BouncingCharacter(characterBitmap: ImageBitmap) {
         filterQuality = FilterQuality.None
     )
 }
+
+/** Size of the character on the home land, about the size of the tent in the picture. */
+private val CharacterSize = 96.dp
 
 /** Height of the character at the lowest point of a bob (1.0 = normal height). */
 private const val SquashedHeightScale = 0.94f
@@ -155,15 +213,20 @@ private fun LeafCounter(leaves: Int) {
             .background(Paper)
             .border(2.5.dp, DarkEdge, RoundedCornerShape(50))
             .padding(horizontal = 14.dp, vertical = 6.dp)
-            // Read as one phrase; the emoji and number inside are not read again.
+            // Read as one phrase; the icon and number inside are not read again.
             .clearAndSetSemantics { contentDescription = "나뭇잎 $text 개" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // TODO: replace with a leaf icon from the designer.
-        Text("🍃", fontSize = 20.sp)
+        LeafIcon(Modifier.size(24.dp))
         Text(text, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black)
     }
+}
+
+/** Leaf currency icon (world_icon_leaf.webp). Decorative: the text next to it says the amount. */
+@Composable
+private fun LeafIcon(modifier: Modifier = Modifier) {
+    Image(painter = painterResource(R.drawable.world_icon_leaf), contentDescription = null, modifier = modifier)
 }
 
 /** Level, cumulative affinity bar and affinity numbers next to the character portrait. */
