@@ -50,10 +50,12 @@ import com.team.digitaldetox.R
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.Crossfade
 import androidx.compose.ui.geometry.Size
 import androidx.compose.runtime.LaunchedEffect
 
@@ -69,8 +71,9 @@ private val Green = Color(0xFF73C33B)
  * card and leaf counter on top.
  *
  * The first page is the home land with the character. The other pages are new lands that
- * open in order, without end (proposal 3 in issue #4). A new land opens as a barren land
- * with level and leaves.
+ * open in order, without end (proposal 3 in issue #4). A new land starts barren and can be
+ * opened and raised to normal and then good with level and leaves, and its picture changes
+ * each time.
  *
  * @param onBack Returns to the test home. There is no button for it: the phone's back key calls it.
  * @param progress Level and affinity from the residents. Defaults to [VillageProgress.Sample]
@@ -102,7 +105,7 @@ fun WorldScreen(
         current = current.copy(level = progress.level, affinity = progress.affinity)
     }
 
-    /** Applies an unlock to the land on [page] if it succeeds. */
+    /** Applies an unlock or upgrade to the land on [page] if it succeeds. */
     fun change(page: Int, action: (VillageRegion) -> Pair<VillageProgress, VillageRegion>?): VillageRegion? =
         action(lands[page])?.let { (paid, land) ->
             current = paid
@@ -123,11 +126,13 @@ fun WorldScreen(
                 isNextToOpen = page == nextLocked,
                 previousFinished = lands.previousIsFinished(),
                 canOpen = page == nextLocked && lands.canOpenNext(current),
+                progress = current,
                 characterBitmap = characterBitmap,
                 onUnlock = {
                     // Lands open in order, and only after the land before is finished.
                     change(page) { if (lands.canOpenNext(current)) it.unlock(current) else null }
-                }
+                },
+                onUpgrade = { change(page) { it.upgrade(current) } }
             )
         }
         // Overlay without click handlers (except the buttons), so swipes still reach the pager.
@@ -152,7 +157,8 @@ fun WorldScreen(
 
 /**
  * One swipe page. The home land shows the character. A locked land shows the barren land
- * it will start as, dimmed, with its condition. An opened land shows its current stage picture.
+ * it will start as, dimmed, with its condition. An opened land shows its current stage
+ * picture (fading to the new picture after an upgrade) and the next upgrade.
  */
 @Composable
 private fun LandPage(
@@ -162,21 +168,38 @@ private fun LandPage(
     isNextToOpen: Boolean,
     previousFinished: Boolean,
     canOpen: Boolean,
+    progress: VillageProgress,
     characterBitmap: ImageBitmap,
-    onUnlock: () -> Unit
+    onUnlock: () -> Unit,
+    onUpgrade: () -> Unit
 ) {
     Box(Modifier.fillMaxSize()) {
-        LandImage(if (isHome) HomeImage else stageImage(land.stage))
+        if (isHome) {
+            LandImage(HomeImage)
+        } else {
+            Crossfade(targetState = land.stage, animationSpec = tween(StageFadeMillis), label = "landStage") {
+                LandImage(stageImage(it))
+            }
+        }
         if (showCharacter) BouncingCharacter(characterBitmap, Modifier.align(Alignment.Center))
-        if (!isHome && !land.isUnlocked) {
-            Box(Modifier.fillMaxSize().background(LockedDim))
-            LockPanel(
+        when {
+            isHome -> Unit
+            !land.isUnlocked -> {
+                Box(Modifier.fillMaxSize().background(LockedDim))
+                LockPanel(
+                    land = land,
+                    isNextToOpen = isNextToOpen,
+                    previousFinished = previousFinished,
+                    canUnlock = canOpen,
+                    onUnlock = onUnlock,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
+            else -> StagePanel(
                 land = land,
-                isNextToOpen = isNextToOpen,
-                previousFinished = previousFinished,
-                canUnlock = canOpen,
-                onUnlock = onUnlock,
-                modifier = Modifier.align(Alignment.Center)
+                canUpgrade = land.canUpgrade(progress),
+                onUpgrade = onUpgrade,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 48.dp)
             )
         }
     }
@@ -239,6 +262,25 @@ private fun LockPanel(
     }
 }
 
+/** Current stage of an opened land and the button to raise it one stage. */
+@Composable
+private fun StagePanel(land: VillageRegion, canUpgrade: Boolean, onUpgrade: () -> Unit, modifier: Modifier = Modifier) {
+    val cost = land.nextUpgrade
+    val next = land.stage.next
+    Column(
+        modifier = modifier.paperPanel(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(land.stage.label, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Black)
+        Text("주민 최대 ${land.residentSlots}명", color = Ink, fontSize = 14.sp)
+        if (cost != null && next != null) {
+            CostText(cost)
+            Button(onClick = onUpgrade, enabled = canUpgrade) { Text("${next.label}으로 가꾸기") }
+        }
+    }
+}
+
 /** "Lv. 5 + (leaf) 500", read aloud as one sentence. */
 @Composable
 private fun CostText(cost: Requirement) {
@@ -264,6 +306,9 @@ private fun Modifier.paperPanel(): Modifier = this
 
 /** Dark layer over a locked land. */
 private val LockedDim = Color.Black.copy(alpha = 0.45f)
+
+/** Time for a land picture to fade into its next stage, in milliseconds. */
+private const val StageFadeMillis = 700
 
 /**
  * Village character that bobs in place forever: the body squashes down and stretches back
