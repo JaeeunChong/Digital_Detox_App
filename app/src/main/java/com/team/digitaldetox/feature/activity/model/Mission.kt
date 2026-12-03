@@ -1,18 +1,18 @@
 package com.team.digitaldetox.feature.activity.model
 
 /**
- * 미션 종류. 회의 결정에 따라 화면에서는 하나의 목록으로 합쳐 보여주고,
- * 어떤 종류든 시작하면 집중 타이머로 넘어갑니다.
+ * 미션 종류.
+ * 화면에서는 탭(오늘의 미션 / 일반 미션 / 달성 미션)으로 나눠 보여주고, 시작하면 모두 타이머로 넘어갑니다.
+ * STEPS 는 하루 걸음 수 목표(7,000보)를 채웠을 때 받는 보상 기록에만 씁니다.
  */
 enum class MissionType(val label: String) {
     RANDOM("랜덤"),
     DAILY("오늘의"),
-    CUSTOM("내가 정한")
+    CUSTOM("내가 정한"),
+    STEPS("걸음")
 }
 
-/**
- * 현실 활동 분류. 미션 카드에 표시하고, 내가 정한 미션을 추가할 때 고릅니다.
- */
+/** 현실 활동 분류. 미션 줄의 아이콘과, 내가 정한 미션을 추가할 때 고르는 종류입니다. */
 enum class ActivityCategory(val label: String) {
     READING("독서"),
     WALK("산책"),
