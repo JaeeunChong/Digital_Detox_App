@@ -1,11 +1,18 @@
 package com.team.digitaldetox.feature.world
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -15,6 +22,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.annotation.DrawableRes
 import com.team.digitaldetox.feature.shop.GiftItem
@@ -147,3 +155,54 @@ private fun SpotImages(images: List<SpotImage>) {
             }
     }
 }
+
+/**
+ * Draws a bubble over each resident in [kinds] whose gift is ready, using the same spots as
+ * [LandDecor]. The bubble floats just above the resident's head and bobs gently; tapping it
+ * calls [onTap] with that resident.
+ */
+@Composable
+internal fun ResidentBubbles(
+    kinds: List<ResidentKind>,
+    spotOf: (ShopItem) -> DecorSpot?,
+    onTap: (ResidentKind) -> Unit
+) {
+    if (kinds.isEmpty()) return
+    val bob by rememberInfiniteTransition(label = "bubble").animateFloat(
+        initialValue = 0f,
+        targetValue = -6f,
+        animationSpec = infiniteRepeatable(tween(BubbleBobMillis), RepeatMode.Reverse),
+        label = "bubbleBob"
+    )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val box = Size(maxWidth.value, maxHeight.value)
+        val residents = ShopCatalog.itemsFor(ShopTab.Resident)
+        kinds.forEach { kind ->
+            val item = residents.firstOrNull { it.id == kind.id } ?: return@forEach
+            val spot = spotOf(item) ?: return@forEach
+            key(kind) {
+                val resident = ImageBitmap.imageResource(item.imageRes)
+                val bubble = ImageBitmap.imageResource(kind.bubbleRes)
+                val residentHeight = spot.width * box.width * resident.height / resident.width
+                val size = BubbleWidth * box.width
+                val bottom = stretchPoint(spot.bottomCenter, box)
+                Image(
+                    bitmap = bubble,
+                    contentDescription = "${kind.label}의 선물 받기",
+                    modifier = Modifier
+                        .offset(x = (bottom.x - size / 2).dp, y = (bottom.y - residentHeight - size - 2f + bob).dp)
+                        .size(size.dp, (size * bubble.height / bubble.width).dp)
+                        .clickable(role = Role.Button) { onTap(kind) },
+                    filterQuality = FilterQuality.None
+                )
+            }
+        }
+    }
+}
+
+/** Bubble width as a fraction of the land picture's width. */
+private const val BubbleWidth = 0.12f
+
+/** Time for one bob of the bubble, up or down, in milliseconds. */
+private const val BubbleBobMillis = 700
+
