@@ -151,10 +151,9 @@ fun WorldScreen(
     var showShop by rememberSaveable { mutableStateOf(false) }
     // What was bought in the shop. Held here so a purchase shows on the land as soon as it is made.
     var ownership by remember(context) { mutableStateOf(ShopOwnership.load(context)) }
-    // Decode the character once and share it: the PNG is large, so loading it twice wastes memory.
-    val characterBitmap = ImageBitmap.imageResource(
-        if (character == "girl") R.drawable.character_girl else R.drawable.character_boy
-    )
+    // The character wears the outfit in use, so buying or using one in the shop changes it at once.
+    // Decoded once per outfit and shared: the picture is large, so loading it twice wastes memory.
+    val characterBitmap = ImageBitmap.imageResource(characterImage(character, ownership.outfitInUse()))
     // Opens on the land the character is on. The pager keeps its page through rotation itself.
     val pagerState = rememberPagerState(initialPage = characterPage) { lands.size }
     LaunchedEffect(current, lands, characterPage) { store.save(VillageState(current, lands, characterPage)) }
