@@ -1,23 +1,34 @@
 package com.team.digitaldetox.feature.activity.domain
 
 /**
- * 포인트/판정 정책 (B 내부). 모든 숫자는 **임시값**입니다.
- * 본인이 직접 활동을 고르는 자기 신고 방식이므로 하루 상한을 둡니다.
+ * B 미션 보상·규칙 숫자를 한곳에 모아 둔 설정. (회의 '수치 기준' 반영)
+ * 숫자를 바꾸고 싶으면 이 파일만 고치면 됩니다.
  */
 data class RewardPolicy(
-    /** 1분당 포인트 */
-    val pointsPerMinute: Int = 1,
-    /** 이 시간(분) 미만이면 포인트 없음 */
-    val minimumMinutes: Int = 5,
-    /** 미션 타이머로 하루에 받을 수 있는 최대 포인트 */
-    val dailyPointCap: Int = 300,
-    /** 취침 시간에는 타이머 시작을 막을지 (회의에서 '논의 중') */
-    val blockTimerDuringSleep: Boolean = true
+    /** 미션 성공 경험치: 이 범위에서 랜덤 (20~30) */
+    val expMin: Int = 20,
+    val expMax: Int = 30,
+    /** 미션 성공 재화: coinBase ± coinSpread 범위에서 랜덤 (100 부근 → 80~120) */
+    val coinBase: Int = 100,
+    val coinSpread: Int = 20,
+    /** 하루 걸음 수 목표. 채우면 '보상 받기'로 경험치·재화를 받습니다. */
+    val stepGoal: Int = 7_000,
+    /** 취침 시간에는 미션을 잠글지 ('잠금 풀기' 버튼으로 이번만 풀 수 있음) */
+    val blockTimerDuringSleep: Boolean = true,
+    /**
+     * 내가 정한 미션의 목표 시간: 1분 단위로 조절 (회의 의견: 1분 단위)
+     * 버튼은 -5 / -1 / +1 / +5. 최소 5분은 아주 짧은 미션으로 보상만 반복해서 받는 것을 막기 위한 값입니다.
+     */
+    val customMinMinutes: Int = 5,
+    val customMaxMinutes: Int = 180,
+    val customMinuteStep: Int = 1,
+    val customBigStep: Int = 5
 ) {
     init {
-        require(pointsPerMinute >= 0)
-        require(minimumMinutes >= 0)
-        require(dailyPointCap >= 0)
+        require(expMin in 0..expMax)
+        require(coinSpread in 0..coinBase)
+        require(stepGoal > 0)
+        require(customMinuteStep > 0 && customBigStep > 0 && customMinMinutes in 1..customMaxMinutes)
     }
 
     companion object {

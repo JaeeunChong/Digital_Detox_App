@@ -3,15 +3,15 @@ package com.team.digitaldetox.feature.activity.data
 import com.team.digitaldetox.feature.activity.model.ActivityCategory
 import com.team.digitaldetox.feature.activity.model.Mission
 import com.team.digitaldetox.feature.activity.model.MissionCompletion
+import com.team.digitaldetox.feature.activity.model.MissionReward
 import com.team.digitaldetox.feature.activity.model.MissionType
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * 미션 데이터 저장소.
- * 1주차는 메모리 구현만 있습니다(앱을 완전히 종료하면 사라짐).
- * 영구 저장 방식은 팀 협의 후 정하며, 그때 구현체만 교체합니다.
+ * 미션 데이터 저장소. 지금은 메모리에만 저장합니다(앱을 완전히 종료하면 사라짐).
+ * 영구 저장 방식은 팀에서 정한 뒤 구현체만 바꾸면 됩니다.
  */
 interface MissionRepository {
     fun customMissions(): List<Mission>
@@ -20,9 +20,17 @@ interface MissionRepository {
 
     fun completions(): List<MissionCompletion>
     fun addCompletion(completion: MissionCompletion)
-
     fun completionsOn(date: LocalDate): List<MissionCompletion>
-    fun earnedPointsOn(date: LocalDate): Int = completionsOn(date).sumOf { it.rewardPoints }
+
+    /** 그날 받은 보상 합계 */
+    fun rewardsOn(date: LocalDate): MissionReward =
+        completionsOn(date).fold(MissionReward.NONE) { sum, c ->
+            MissionReward(sum.exp + c.reward.exp, sum.coins + c.reward.coins)
+        }
+
+    /** 그날 걸음 보상을 이미 받았는지 */
+    fun stepRewardClaimedOn(date: LocalDate): Boolean =
+        completionsOn(date).any { it.type == MissionType.STEPS }
 }
 
 class InMemoryMissionRepository(
