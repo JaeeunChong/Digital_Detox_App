@@ -130,6 +130,9 @@ fun ShopScreen(onBack: () -> Unit) {
  *   already shows its leaf counter.
  * @param residentSlots Residents the land of [region] can hold now (1, 2, 3 by its stage).
  *   The resident tab shows how many are placed, and a resident cannot be bought once it is full.
+ * @param tabs Tabs this shop offers; the others leave their places empty. The home land offers
+ *   only [HomeShopTabs]: outfits, which every land shares, and the storage for the squirrel's
+ *   gift boxes.
  * @param modifier Placement of the window area.
  */
 @Composable
@@ -142,10 +145,13 @@ fun ShopWindow(
     onOwnershipChange: (ShopOwnership) -> Unit,
     showLeaves: Boolean,
     residentSlots: Int,
+    tabs: List<ShopTab> = ShopTab.entries,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var tab by rememberSaveable { mutableStateOf(ShopTab.Village) }
+    var chosenTab by rememberSaveable { mutableStateOf(ShopTab.Village) }
+    // The first offered tab when the one chosen before is not offered here.
+    val tab = if (chosenTab in tabs) chosenTab else tabs.first()
     var villageKind by rememberSaveable { mutableStateOf(VillageKind.House) }
     var asking by remember { mutableStateOf<ShopItem?>(null) }
     val change = { next: ShopOwnership ->
@@ -186,7 +192,8 @@ fun ShopWindow(
 
             ShopTabs(
                 selected = tab,
-                onSelect = { tab = it },
+                onSelect = { chosenTab = it },
+                tabs = tabs,
                 px = px,
                 modifier = Modifier.offset(px(52f), px(170f))
             )
@@ -362,10 +369,16 @@ private fun ShopTabs(
     selected: ShopTab,
     onSelect: (ShopTab) -> Unit,
     px: (Float) -> Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tabs: List<ShopTab> = ShopTab.entries
 ) {
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(px(8f))) {
         ShopTab.entries.forEach { t ->
+            // A tab that is not offered leaves its place empty, so the others stay where they are.
+            if (t !in tabs) {
+                Spacer(Modifier.size(px(148f), px(76f)))
+                return@forEach
+            }
             Box(
                 modifier = Modifier
                     .size(px(148f), px(76f))
@@ -660,3 +673,6 @@ private fun Modifier.noRippleClick(onClick: () -> Unit): Modifier = clickable(
     indication = null,
     onClick = onClick
 )
+
+/** Tabs of the shop on the home land, which sells no land items or residents. */
+val HomeShopTabs = listOf(ShopTab.Character, ShopTab.Storage)

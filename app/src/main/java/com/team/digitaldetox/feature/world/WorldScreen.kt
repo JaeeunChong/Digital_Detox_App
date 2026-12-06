@@ -47,6 +47,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.team.digitaldetox.R
+import com.team.digitaldetox.feature.shop.HomeShopTabs
+import com.team.digitaldetox.feature.shop.ShopItem
+import com.team.digitaldetox.feature.shop.ShopOwnership
+import com.team.digitaldetox.feature.shop.ShopTab
+import com.team.digitaldetox.feature.shop.ShopWindow
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.activity.compose.BackHandler
@@ -118,7 +126,7 @@ private val Green = Color(0xFF73C33B)
  *   applied, so a saved village is not pulled back to the sample.
  * @param character "boy" or "girl", the character chosen in onboarding.
  * @param nickname Name typed in onboarding, shown right of the level. Nothing is shown if blank.
- * @param onTab Called when a tab of the bottom bar is tapped, to open that screen.
+ * @param onTab Called when a tab of the bottom bar other than the shop is tapped, to open that screen.
  *   Not passed from `AppNavGraph` yet: C does not edit common files, so the integration lead
  *   connects it (`nickname = nickname` in the `world` route).
  */
@@ -130,10 +138,6 @@ fun WorldScreen(
     nickname: String = "",
     onTab: (VillageTab) -> Unit = {}
 ) {
-    // Decode the character once and share it: the PNG is large, so loading it twice wastes memory.
-    val characterBitmap = ImageBitmap.imageResource(
-        if (character == "girl") R.drawable.character_girl else R.drawable.character_boy
-    )
     val context = LocalContext.current
     val store = remember(context) { VillageStore(context) }
     // Saveable: kept when the activity is rebuilt on rotation. The saved village is read once.
@@ -144,6 +148,13 @@ fun WorldScreen(
     // settled on an open land, so a half-swiped screen never shows two characters.
     var characterPage by rememberSaveable { mutableIntStateOf(saved?.characterPage ?: 0) }
     var notice by remember { mutableStateOf<VillageNotice?>(null) }
+    var showShop by rememberSaveable { mutableStateOf(false) }
+    // What was bought in the shop. Held here so a purchase shows on the land as soon as it is made.
+    var ownership by remember(context) { mutableStateOf(ShopOwnership.load(context)) }
+    // Decode the character once and share it: the PNG is large, so loading it twice wastes memory.
+    val characterBitmap = ImageBitmap.imageResource(
+        if (character == "girl") R.drawable.character_girl else R.drawable.character_boy
+    )
     // Opens on the land the character is on. The pager keeps its page through rotation itself.
     val pagerState = rememberPagerState(initialPage = characterPage) { lands.size }
     LaunchedEffect(current, lands, characterPage) { store.save(VillageState(current, lands, characterPage)) }
@@ -181,68 +192,149 @@ fun WorldScreen(
         }
 
     BackHandler(onBack = onBack)
+    // Registered later, so while the shop is open the back key closes the shop first.
+    BackHandler(enabled = showShop) { showShop = false }
     KeepPortrait()
 
     Box(Modifier.fillMaxSize()) {
-        // The pager keeps its own drag handling, so the user can also swipe between lands.
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-            LandPage(
-                land = lands[page],
-                isHome = page == 0,
-                showCharacter = page == characterPage,
-                isNextToOpen = page == nextLocked,
-                previousFinished = lands.previousIsFinished(),
-                canOpen = page == nextLocked && lands.canOpenNext(current),
-                progress = current,
-                characterBitmap = characterBitmap,
-                bridge = lands.bridgeAt(page, current),
-                onBridgeClick = {
-                    scope.launch {
-                        pagerState.animateScrollToPage(
-                            page = page + 1,
-                            animationSpec = tween(durationMillis = GateScrollMillis, easing = FastOutSlowInEasing)
-                        )
+        // The whole village blurs behind the shop. Modifier.blur works on Android 12+; older
+        // phones only get the dark layer below, which is enough to make the window stand out.
+        Box(Modifier.fillMaxSize().then(if (showShop) Modifier.blur(ShopBlur) else Modifier)) {
+            // The pager keeps its own drag handling, so the user can also swipe between lands.
+            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                LandPage(
+                    land = lands[page],
+                    isHome = page == 0,
+                    showCharacter = page == characterPage,
+                    isNextToOpen = page == nextLocked,
+                    previousFinished = lands.previousIsFinished(),
+                    canOpen = page == nextLocked && lands.canOpenNext(current),
+                    progress = current,
+                    characterBitmap = characterBitmap,
+                    // Page n is the land of region n and shows what was bought in its shop. The
+                    // three residents always live on the home land.
+                    decor = if (page == 0) homeResidents() else ownership.shownIn(page),
+                    bridge = lands.bridgeAt(page, current),
+                    onBridgeClick = {
+                        scope.launch {
+                            pagerState.animateScrollToPage(
+                                page = page + 1,
+                                animationSpec = tween(durationMillis = GateScrollMillis, easing = FastOutSlowInEasing)
+                            )
+                        }
+                    },
+                    onUnlock = {
+                        // Lands open in order, and only after the land before is finished.
+                        change(page) { if (lands.canOpenNext(current)) it.unlock(current) else null }
+                            ?.let { notice = VillageNotice.opened(it) }
+                    },
+                    onUpgrade = {
+                        change(page) { it.upgrade(current) }
+                            ?.let { notice = VillageNotice.upgraded(it, opensNext = lands.canOpenNext(current)) }
+                    }
+                )
+            }
+            // Overlay without click handlers, so swipes still reach the pager.
+            TopOverlay(current, nickname, characterBitmap, leavesOnly = false)
+            // Each land has its own shop once it is opened.
+            val shopPage = pagerState.currentPage
+            // Bottom bar. The shop tab opens the shop of the land on screen; the home land's shop only
+            // has outfits and the storage. The other tabs belong to other screens, connected with onTab.
+            VillageNavBar(
+                selected = null,
+                onSelect = { tab ->
+                    if (tab != VillageTab.Shop) {
+                        onTab(tab)
+                    } else if (lands[shopPage].isUnlocked) {
+                        showShop = true
+                    } else {
+                        notice = VillageNotice("아직 열리지 않은 땅이에요", listOf("땅을 열면 상점이 생겨요"))
                     }
                 },
-                onUnlock = {
-                    // Lands open in order, and only after the land before is finished.
-                    change(page) { if (lands.canOpenNext(current)) it.unlock(current) else null }
-                        ?.let { notice = VillageNotice.opened(it) }
-                },
-                onUpgrade = {
-                    change(page) { it.upgrade(current) }
-                        ?.let { notice = VillageNotice.upgraded(it, opensNext = lands.canOpenNext(current)) }
-                }
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = NavBarSide, end = NavBarSide, bottom = NavBarBottom)
+            )
+            // Covers the whole screen, but has no click handler, so swipes and taps pass through.
+            NoticeOverlay(notice)
+        }
+
+        if (showShop) {
+            // Dark layer: catches taps so the village under it cannot be used; tapping it closes the shop.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(ShopDim)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { showShop = false }
+                    )
+            )
+            // The same top overlay again with only the leaf counter visible, so it stays sharp
+            // in its usual corner and shows the leaves going down after a purchase.
+            TopOverlay(current, nickname, characterBitmap, leavesOnly = true)
+            ShopWindow(
+                onClose = { showShop = false },
+                // The shop of the land on screen (page n is region n). The home land sells only
+                // outfits, which every region shares, so region 1 there only keeps the number valid.
+                region = pagerState.currentPage.coerceAtLeast(1),
+                leaves = current.leaves,
+                onSpend = { price -> current.spendLeaves(price)?.let { current = it } },
+                ownership = ownership,
+                onOwnershipChange = { ownership = it },
+                showLeaves = false,
+                // Residents the land on screen can hold: 2 on a normal land, 3 on a good one.
+                residentSlots = lands[pagerState.currentPage].residentSlots,
+                tabs = if (pagerState.currentPage == 0) HomeShopTabs else ShopTab.entries,
+                modifier = Modifier
+                    .safeDrawingPadding()
+                    .padding(start = 16.dp, end = 16.dp, top = ShopTopSpace, bottom = 16.dp)
             )
         }
-        // Overlay without click handlers (except the button), so swipes still reach the pager.
-        Column(
-            modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Image(
-                    painter = painterResource(R.drawable.offon_logo),
-                    contentDescription = "OFF:ON",
-                    modifier = Modifier.height(36.dp)
-                )
-                Spacer(Modifier.weight(1f))
-                LeafCounter(current.leaves)
-            }
-            Spacer(Modifier.height(12.dp))
-            LevelCard(current, nickname, characterBitmap, Modifier.align(Alignment.Start))
+    }
+}
+
+/** How much the village blurs behind the shop. */
+private val ShopBlur = 8.dp
+
+/** Dark layer over the village while the shop is open (about 37% black). */
+private val ShopDim = Color(0x5E000000)
+
+/** Space above the shop window, so it stays clear of the leaf counter. */
+private val ShopTopSpace = 64.dp
+
+/**
+ * Logo and leaf counter on one line, with the level card under them.
+ *
+ * Drawn twice while the shop is open: blurred with the village, and again on top with
+ * [leavesOnly], where the logo and card are invisible but keep their space. Both copies use
+ * this one layout, so the sharp leaf counter sits exactly over the blurred one.
+ */
+@Composable
+private fun TopOverlay(
+    current: VillageProgress,
+    nickname: String,
+    characterBitmap: ImageBitmap,
+    leavesOnly: Boolean
+) {
+    val hidden = if (leavesOnly) Modifier.alpha(0f) else Modifier
+    Column(
+        modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painter = painterResource(R.drawable.offon_logo),
+                contentDescription = if (leavesOnly) null else "OFF:ON",
+                modifier = Modifier.height(36.dp).then(hidden)
+            )
+            Spacer(Modifier.weight(1f))
+            LeafCounter(current.leaves)
         }
-        // Bottom bar. Its tabs belong to other screens, which the caller connects with onTab.
-        VillageNavBar(
-            selected = null,
-            onSelect = onTab,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(start = NavBarSide, end = NavBarSide, bottom = NavBarBottom)
-        )
-        // Covers the whole screen, but has no click handler, so swipes and taps pass through.
-        NoticeOverlay(notice)
+        Spacer(Modifier.height(12.dp))
+        LevelCard(current, nickname, characterBitmap, Modifier.align(Alignment.Start).then(hidden))
     }
 }
 
@@ -330,6 +422,7 @@ private fun LandPage(
     canOpen: Boolean,
     progress: VillageProgress,
     characterBitmap: ImageBitmap,
+    decor: List<ShopItem>,
     bridge: Bridge,
     onBridgeClick: () -> Unit,
     onUnlock: () -> Unit,
@@ -343,13 +436,27 @@ private fun LandPage(
                 LandImage(stageImage(it))
             }
         }
-        AnimatedVisibility(
-            visible = showCharacter,
-            modifier = Modifier.align(Alignment.Center),
-            enter = fadeIn(tween(250)) + scaleIn(initialScale = 0.6f, animationSpec = tween(350)),
-            exit = fadeOut(tween(150))
-        ) {
-            BouncingCharacter(characterBitmap)
+        // The residents stand on the home land, and bought items on an open land, behind the character.
+        if (isHome) {
+            LandDecor(decor, spotOf = { homeResidentSpot(it.id) })
+        } else if (land.isUnlocked) {
+            LandDecor(decor)
+        }
+        // The home land keeps the character in the middle; other lands use CharacterSpot, which is
+        // placed together with the bought items.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val center = if (isHome) HomeCharacterSpot else CharacterSpot
+            AnimatedVisibility(
+                visible = showCharacter,
+                modifier = Modifier.offset(
+                    x = maxWidth * center.x - CharacterSize / 2,
+                    y = maxHeight * center.y - CharacterSize / 2
+                ),
+                enter = fadeIn(tween(250)) + scaleIn(initialScale = 0.6f, animationSpec = tween(350)),
+                exit = fadeOut(tween(150))
+            ) {
+                BouncingCharacter(characterBitmap)
+            }
         }
         when {
             isHome -> Unit
@@ -635,6 +742,9 @@ private fun BouncingCharacter(characterBitmap: ImageBitmap, modifier: Modifier =
 
 /** Size of the character on the home land, about the size of the tent in the picture. */
 private val CharacterSize = 96.dp
+
+/** Middle of the character on the home land: the centre of the screen. */
+private val HomeCharacterSpot = Offset(0.5f, 0.5f)
 
 /** Height of the character at the lowest point of a bob (1.0 = normal height). */
 private const val SquashedHeightScale = 0.94f
