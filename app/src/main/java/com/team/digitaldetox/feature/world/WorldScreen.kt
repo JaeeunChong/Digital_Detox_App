@@ -118,6 +118,7 @@ private val Green = Color(0xFF73C33B)
  *   applied, so a saved village is not pulled back to the sample.
  * @param character "boy" or "girl", the character chosen in onboarding.
  * @param nickname Name typed in onboarding, shown right of the level. Nothing is shown if blank.
+ * @param onTab Called when a tab of the bottom bar is tapped, to open that screen.
  *   Not passed from `AppNavGraph` yet: C does not edit common files, so the integration lead
  *   connects it (`nickname = nickname` in the `world` route).
  */
@@ -126,7 +127,8 @@ fun WorldScreen(
     onBack: () -> Unit,
     progress: VillageProgress = VillageProgress.Sample,
     character: String = "boy",
-    nickname: String = ""
+    nickname: String = "",
+    onTab: (VillageTab) -> Unit = {}
 ) {
     // Decode the character once and share it: the PNG is large, so loading it twice wastes memory.
     val characterBitmap = ImageBitmap.imageResource(
@@ -230,6 +232,15 @@ fun WorldScreen(
             Spacer(Modifier.height(12.dp))
             LevelCard(current, nickname, characterBitmap, Modifier.align(Alignment.Start))
         }
+        // Bottom bar. Its tabs belong to other screens, which the caller connects with onTab.
+        VillageNavBar(
+            selected = null,
+            onSelect = onTab,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(start = NavBarSide, end = NavBarSide, bottom = NavBarBottom)
+        )
         // Covers the whole screen, but has no click handler, so swipes and taps pass through.
         NoticeOverlay(notice)
     }
@@ -357,7 +368,7 @@ private fun LandPage(
                 land = land,
                 canUpgrade = land.canUpgrade(progress),
                 onUpgrade = onUpgrade,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 48.dp)
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = villageNavBarSpace() + 12.dp)
             )
         }
         // Only the home and good land pictures have a stream to bridge. A next land can open
