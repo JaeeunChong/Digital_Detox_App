@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +53,11 @@ import kotlin.math.sin
 fun FocusTimerContent(
     running: ActivityPage.Running,
     policy: RewardPolicy,
+    /** 타이머 중 써도 되는 앱 이름 (예: 캘린더, 메모, 파일) */
+    allowedAppLabels: List<String>,
+    /** '사용 정보 접근' 권한이 있어 허용 앱 확인이 되는지 */
+    canCheckApps: Boolean,
+    onOpenUsageSettings: () -> Unit,
     contentPadding: PaddingValues,
     elapsedMillis: () -> Long,
     isTargetReached: () -> Boolean,
@@ -83,17 +90,25 @@ fun FocusTimerContent(
     val elapsedMinutes = (elapsed / FocusTimerJudge.MILLIS_PER_MINUTE).toInt()
     val pausedWithProgress = !running.isTicking && elapsed > 0L
 
-    MissionWindowFrame(contentPadding = contentPadding, title = "타이머",centered = true, onClose = onClose) {
-        // 미션 이름 표
+    MissionWindowFrame(
+        contentPadding = contentPadding,
+        title = "타이머",
+        badgeIcons = listOf("icon_alarm_clock"), // 타이머 로고: Figma 시계 이미지가 들어오면 표시
+        centered = true,
+        onClose = onClose
+    ) {
+        // 미션 이름 표 (Figma 처럼 가로로 넓고 큼직하게)
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Text(
                 mission.title,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
+                    .widthIn(min = 180.dp)
+                    .clip(RoundedCornerShape(18.dp))
                     .background(PaperLight)
-                    .border(2.dp, DarkEdge, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 18.dp, vertical = 4.dp),
-                color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Black
+                    .border(3.dp, DarkEdge, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 28.dp, vertical = 8.dp),
+                color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center, maxLines = 2
             )
         }
 
@@ -152,6 +167,31 @@ fun FocusTimerContent(
             modifier = Modifier.fillMaxWidth(),
             color = HintInk, fontSize = 13.sp, textAlign = TextAlign.Center
         )
+
+        // 허용 앱 안내 (회의 결정: 타이머 중에는 허용한 앱만)
+        Column(
+            modifier = Modifier.innerBox().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                "타이머 중 써도 되는 앱: " + allowedAppLabels.ifEmpty { listOf("없음") }.joinToString(" · "),
+                color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold
+            )
+            Text(
+                "다른 앱을 쓰면 미션이 '다른 앱 사용'으로 끝나고 보상이 없어요. (일시정지 중에는 괜찮아요)",
+                color = HintInk, fontSize = 12.sp
+            )
+            if (!canCheckApps) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "확인하려면 '사용 정보 접근' 권한이 필요해요.",
+                        color = Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PaperButton("권한 설정", onClick = onOpenUsageSettings)
+                }
+            }
+        }
     }
 }
 

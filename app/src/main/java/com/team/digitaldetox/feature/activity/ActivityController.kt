@@ -1,8 +1,18 @@
 package com.team.digitaldetox.feature.activity
 
+import com.team.digitaldetox.feature.activity.data.AllowedApps
+import com.team.digitaldetox.feature.activity.data.AllowedAppsSource
+import com.team.digitaldetox.feature.activity.data.AppUsageSource
+import com.team.digitaldetox.feature.activity.data.DefaultAllowedApps
+import com.team.digitaldetox.feature.activity.data.DefaultSleepSchedule
+import com.team.digitaldetox.feature.activity.data.InMemoryTimerStore
 import com.team.digitaldetox.feature.activity.data.MissionRepository
+import com.team.digitaldetox.feature.activity.data.MissionResultListener
+import com.team.digitaldetox.feature.activity.data.NoOpMissionResultListener
+import com.team.digitaldetox.feature.activity.data.SleepScheduleSource
 import com.team.digitaldetox.feature.activity.data.StepCounterSource
 import com.team.digitaldetox.feature.activity.data.StepSensorStatus
+import com.team.digitaldetox.feature.activity.data.TimerStore
 import com.team.digitaldetox.feature.activity.domain.FocusTimerJudge
 import com.team.digitaldetox.feature.activity.domain.MissionGenerator
 import com.team.digitaldetox.feature.activity.domain.RewardCalculator
@@ -27,12 +37,14 @@ sealed interface ActivityPage {
     /**
      * 타이머 창. 처음에는 멈춘 상태로 열리고 '시작'을 눌러야 시간이 흐릅니다.
      * @param accumulatedMillis 일시정지 전까지 쌓인 진행 시간
-     * @param resumedAtElapsedMillis 마지막으로 시작(계속)한 시각. null 이면 멈춘 상태
+     * @param resumedAtElapsedMillis 마지막으로 시작(계속)한 시각 (elapsedRealtime). null 이면 멈춘 상태
+     * @param appCheckedUntilMillis 허용 앱 확인을 이 시각(System.currentTimeMillis)까지 마쳤다는 표시
      */
     data class Running(
         val mission: Mission,
         val accumulatedMillis: Long = 0L,
-        val resumedAtElapsedMillis: Long? = null
+        val resumedAtElapsedMillis: Long? = null,
+        val appCheckedUntilMillis: Long? = null
     ) : ActivityPage {
         val isTicking: Boolean get() = resumedAtElapsedMillis != null
     }
@@ -67,6 +79,10 @@ data class ActivityUiState(
     val canStartTimer: Boolean,
     /** 수면 시간과 겹치는 미션을 시작하려 할 때, 확인 창을 띄울 미션 */
     val pendingSleepOverlap: Mission?,
+    /** 타이머 중 써도 되는 앱 이름 (예: 캘린더, 메모, 파일) */
+    val allowedAppLabels: List<String>,
+    /** '사용 정보 접근' 권한이 있어 허용 앱 확인을 할 수 있는지 */
+    val canCheckApps: Boolean,
     /** 한 번 보여줄 안내 문구 */
     val notice: String?
 )
@@ -84,30 +100,41 @@ interface ActivityClock {
  * B(현실 활동·미션) 화면의 상태와 동작.
  * Android/Compose 에 의존하지 않는 순수 Kotlin 이라 JVM 단위 테스트가 가능합니다.
  * 모든 동작은 새 [ActivityUiState] 를 돌려주며, 화면은 그 값을 그대로 그립니다.
+ *
+ * 다른 파트와 연결할 자리(취침 시간, 허용 앱, 미션 결과)는 생성자에서 받습니다. 기본값은 B 안에서만 동작합니다.
  */
 class ActivityController(
     private val repository: MissionRepository,
     private val generator: MissionGenerator,
     private val stepSource: StepCounterSource,
     private val clock: ActivityClock,
-    /** 취침 구간 (B 내부 기본값 23:00~07:00) */
-    private val sleepWindow: SleepWindow = SleepWindow.DEFAULT,
+    private val appUsage: AppUsageSource,
+    /** 우리 앱 패키지 이름 (허용 앱 확인에서 항상 허용) */
+    private val ownPackage: String,
+    private val timerStore: TimerStore = InMemoryTimerStore(),
+    private val sleepSchedule: SleepScheduleSource = DefaultSleepSchedule,
+    private val allowedApps: AllowedAppsSource = DefaultAllowedApps,
+    private val resultListener: MissionResultListener = NoOpMissionResultListener,
     val policy: RewardPolicy = RewardPolicy.DEFAULT,
     random: Random = Random.Default
 ) {
     private val calculator = RewardCalculator(policy, random)
 
-    private var page: ActivityPage = ActivityPage.MissionList
+    /** 앱이 종료됐다가 다시 열려도 진행 중이던 타이머를 이어갑니다. */
+    private var page: ActivityPage = timerStore.load() ?: ActivityPage.MissionList
     private var randomMission: Mission? = null
     private var sleepUnlocked = false
     private var pendingSleepOverlap: Mission? = null
 
     val isRunning: Boolean get() = page is ActivityPage.Running
 
+    private fun sleepWindow(): SleepWindow = sleepSchedule.current()
+
     fun state(notice: String? = null): ActivityUiState {
         val today = clock.today()
         val todays = repository.completionsOn(today)
-        val sleepingNow = sleepWindow.contains(clock.nowTime())
+        val window = sleepWindow()
+        val sleepingNow = window.contains(clock.nowTime())
         if (!sleepingNow) sleepUnlocked = false // 취침 시간이 끝나면 잠금 해제도 끝
         val steps = stepSource.todaySteps()
         val claimed = repository.stepRewardClaimedOn(today)
@@ -130,11 +157,13 @@ class ActivityController(
             stepStatus = stepSource.status,
             stepRewardClaimed = claimed,
             canClaimStepReward = steps >= policy.stepGoal && !claimed,
-            sleepWindow = sleepWindow,
+            sleepWindow = window,
             isSleepTimeNow = sleepingNow,
             sleepUnlocked = sleepUnlocked,
             canStartTimer = !(policy.blockTimerDuringSleep && sleepingNow && !sleepUnlocked),
             pendingSleepOverlap = pendingSleepOverlap,
+            allowedAppLabels = AllowedApps.labelsOf(allowedApps.allowedKeys()),
+            canCheckApps = appUsage.canCheck,
             notice = notice
         )
     }
@@ -143,7 +172,7 @@ class ActivityController(
 
     /** '잠금 풀기': 이번 취침 시간 동안 미션 잠금을 풉니다. */
     fun unlockSleep(): ActivityUiState {
-        if (!sleepWindow.contains(clock.nowTime())) return state()
+        if (!sleepWindow().contains(clock.nowTime())) return state()
         sleepUnlocked = true
         return state(notice = "이번 취침 시간 동안 미션 잠금을 풀었어요.")
     }
@@ -151,7 +180,7 @@ class ActivityController(
     // ---------- 미션 목록 ----------
 
     fun drawRandomMission(): ActivityUiState {
-        val limit = if (sleepUnlocked) null else sleepWindow
+        val limit = if (sleepUnlocked) null else sleepWindow()
         val mission = generator.randomMission(clock.nowTime(), limit)
         return if (mission == null) {
             state(notice = "취침 시간에는 랜덤 미션이 나오지 않아요. 필요하면 '잠금 풀기'를 눌러 주세요.")
@@ -198,7 +227,7 @@ class ActivityController(
             reward = calculator.rollSuccessReward(),
             completedAtMillis = clock.currentTimeMillis()
         )
-        repository.addCompletion(completion)
+        record(completion)
         page = ActivityPage.Result(completion)
         return state()
     }
@@ -218,16 +247,16 @@ class ActivityController(
     fun startMission(mission: Mission, ignoreSleepOverlap: Boolean = false): ActivityUiState {
         if (isRunning) return state(notice = "이미 진행 중인 미션이 있어요.")
         val now = clock.nowTime()
-        val sleepingNow = sleepWindow.contains(now)
-        if (policy.blockTimerDuringSleep && sleepingNow && !sleepUnlocked) {
+        val window = sleepWindow()
+        if (policy.blockTimerDuringSleep && window.contains(now) && !sleepUnlocked) {
             return state(notice = "취침 시간에는 미션이 잠겨 있어요. '잠금 풀기'를 눌러 주세요.")
         }
-        if (!ignoreSleepOverlap && !sleepUnlocked && sleepWindow.overlaps(now, mission.targetMinutes)) {
+        if (!ignoreSleepOverlap && !sleepUnlocked && window.overlaps(now, mission.targetMinutes)) {
             pendingSleepOverlap = mission
             return state()
         }
         pendingSleepOverlap = null
-        page = ActivityPage.Running(mission)
+        setRunning(ActivityPage.Running(mission))
         return state()
     }
 
@@ -248,19 +277,28 @@ class ActivityController(
     fun resumeTimer(): ActivityUiState {
         val running = page as? ActivityPage.Running ?: return state()
         if (!running.isTicking) {
-            page = running.copy(resumedAtElapsedMillis = clock.elapsedRealtimeMillis())
+            setRunning(
+                running.copy(
+                    resumedAtElapsedMillis = clock.elapsedRealtimeMillis(),
+                    appCheckedUntilMillis = clock.currentTimeMillis()
+                )
+            )
         }
         return state()
     }
 
     /** 일시정지: 지금까지 흐른 시간을 쌓아 두고 멈춥니다. 멈춘 동안은 진행 시간에 들어가지 않습니다. */
     fun pauseTimer(): ActivityUiState {
+        checkAllowedApps().let { if (it.page !is ActivityPage.Running) return it }
         val running = page as? ActivityPage.Running ?: return state()
         val resumedAt = running.resumedAtElapsedMillis ?: return state()
-        page = running.copy(
-            accumulatedMillis = running.accumulatedMillis +
-                    (clock.elapsedRealtimeMillis() - resumedAt).coerceAtLeast(0L),
-            resumedAtElapsedMillis = null
+        setRunning(
+            running.copy(
+                accumulatedMillis = running.accumulatedMillis +
+                        (clock.elapsedRealtimeMillis() - resumedAt).coerceAtLeast(0L),
+                resumedAtElapsedMillis = null,
+                appCheckedUntilMillis = null
+            )
         )
         return state()
     }
@@ -268,13 +306,16 @@ class ActivityController(
     /** 초기화: 진행 시간을 0으로 되돌리고 멈춥니다. 기록은 남기지 않습니다. */
     fun resetTimer(): ActivityUiState {
         val running = page as? ActivityPage.Running ?: return state()
-        page = running.copy(accumulatedMillis = 0L, resumedAtElapsedMillis = null)
+        setRunning(running.copy(accumulatedMillis = 0L, resumedAtElapsedMillis = null, appCheckedUntilMillis = null))
         return state()
     }
 
     /** 진행 시간이 0이면 기록 없이 타이머를 닫습니다. 진행 시간이 있으면 화면이 '그만둘까요?' 창을 띄웁니다. */
     fun closeTimerIfNotStarted(): ActivityUiState {
-        if (page is ActivityPage.Running && elapsedMillis() == 0L) page = ActivityPage.MissionList
+        if (page is ActivityPage.Running && elapsedMillis() == 0L) {
+            page = ActivityPage.MissionList
+            timerStore.save(null)
+        }
         return state()
     }
 
@@ -292,12 +333,38 @@ class ActivityController(
         return elapsedMillis() >= running.mission.targetMinutes * FocusTimerJudge.MILLIS_PER_MINUTE
     }
 
+    /**
+     * 허용 앱 확인: 타이머가 흐르는 동안 허용하지 않은 앱이 화면에 떴으면 미션을 '다른 앱 사용'으로 끝냅니다.
+     * 화면이 몇 초마다, 그리고 앱으로 돌아왔을 때 부릅니다. 권한이 없으면 확인하지 않습니다.
+     */
+    fun checkAllowedApps(): ActivityUiState {
+        val running = page as? ActivityPage.Running ?: return state()
+        val since = running.appCheckedUntilMillis
+        if (!running.isTicking || since == null || !appUsage.canCheck) return state()
+        val now = clock.currentTimeMillis()
+        val keys = allowedApps.allowedKeys()
+        val usedOther = appUsage.foregroundPackagesBetween(since, now)
+            .firstOrNull { !AllowedApps.isAllowed(it, keys, ownPackage) }
+        if (usedOther != null) {
+            return finish(MissionOutcome.USED_OTHER_APP, appUsage.labelOf(usedOther))
+        }
+        setRunning(running.copy(appCheckedUntilMillis = now))
+        return state()
+    }
+
     /** 타이머 종료 (목표 도달 또는 그만두기). 성공이면 경험치·재화를 랜덤으로 정해 기록합니다. */
     fun finishMission(): ActivityUiState {
         val running = page as? ActivityPage.Running ?: return state()
+        // 끝내기 전에 허용 앱을 한 번 더 확인 (앱이 꺼져 있던 동안의 기록 포함)
+        checkAllowedApps().let { if (it.page !is ActivityPage.Running) return it }
+        val outcome = FocusTimerJudge.judge(elapsedMillis(), running.mission.targetMinutes)
+        return finish(outcome, null)
+    }
+
+    private fun finish(outcome: MissionOutcome, usedAppLabel: String?): ActivityUiState {
+        val running = page as? ActivityPage.Running ?: return state()
         val mission = running.mission
         val elapsed = elapsedMillis()
-        val outcome = FocusTimerJudge.judge(elapsed, mission.targetMinutes)
         val completion = MissionCompletion(
             completionId = UUID.randomUUID().toString(),
             missionId = mission.id,
@@ -307,19 +374,31 @@ class ActivityController(
             outcome = outcome,
             elapsedMinutes = FocusTimerJudge.creditedMinutes(elapsed, mission.targetMinutes),
             reward = calculator.rewardFor(outcome),
-            completedAtMillis = clock.currentTimeMillis()
+            completedAtMillis = clock.currentTimeMillis(),
+            usedAppLabel = usedAppLabel
         )
-        repository.addCompletion(completion)
+        record(completion)
         if (outcome == MissionOutcome.SUCCESS && randomMission?.id == mission.id) {
             randomMission = null
         }
         page = ActivityPage.Result(completion)
+        timerStore.save(null)
         return state()
     }
 
     fun backToList(): ActivityUiState {
         if (page is ActivityPage.Result) page = ActivityPage.MissionList
         return state()
+    }
+
+    private fun setRunning(running: ActivityPage.Running) {
+        page = running
+        timerStore.save(running)
+    }
+
+    private fun record(completion: MissionCompletion) {
+        repository.addCompletion(completion)
+        resultListener.onMissionCompleted(completion)
     }
 
     companion object {

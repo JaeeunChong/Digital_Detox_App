@@ -76,7 +76,8 @@ fun MissionListContent(
     MissionWindowFrame(
         contentPadding = contentPadding,
         title = "미션",
-        badgeIconName = "icon_mission_clipboard",
+        // 미션 로고: Figma 클립보드(icon_mission_clipboard)가 들어오면 그것, 지금은 저장소의 icon_phone_check
+        badgeIcons = listOf("icon_mission_clipboard", "icon_phone_check"),
         onClose = onClose
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -462,29 +463,28 @@ private fun AddCustomMissionDialog(
                     }
                 }
                 Text("목표 시간", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "${minutes}분",
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center
+                )
+                // 1분 단위로 조절 (회의 의견). 길게 바꿀 때는 -5 / +5
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    PaperButton(
-                        "−",
-                        Modifier.width(52.dp),
-                        enabled = minutes - policy.customMinuteStep >= policy.customMinMinutes
-                    ) { minutes -= policy.customMinuteStep }
-                    Text(
-                        "${minutes}분",
-                        modifier = Modifier.width(96.dp),
-                        color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center
-                    )
-                    PaperButton(
-                        "+",
-                        Modifier.width(52.dp),
-                        enabled = minutes + policy.customMinuteStep <= policy.customMaxMinutes
-                    ) { minutes += policy.customMinuteStep }
+                    listOf(-policy.customBigStep, -policy.customMinuteStep, policy.customMinuteStep, policy.customBigStep)
+                        .forEach { delta ->
+                            val next = minutes + delta
+                            PaperButton(
+                                if (delta > 0) "+$delta" else "$delta",
+                                Modifier.weight(1f),
+                                enabled = next in policy.customMinMinutes..policy.customMaxMinutes
+                            ) { minutes = next }
+                        }
                 }
                 Text(
-                    "${policy.customMinuteStep}분씩 · ${policy.customMinMinutes}~${policy.customMaxMinutes}분",
+                    "${policy.customMinuteStep}분 단위 · ${policy.customMinMinutes}~${policy.customMaxMinutes}분",
                     modifier = Modifier.fillMaxWidth(),
                     color = HintInk, fontSize = 12.sp, textAlign = TextAlign.Center
                 )

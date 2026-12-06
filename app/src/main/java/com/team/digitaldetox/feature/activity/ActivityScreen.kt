@@ -1,7 +1,9 @@
 package com.team.digitaldetox.feature.activity
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,7 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import com.team.digitaldetox.R
 import com.team.digitaldetox.feature.activity.ui.FocusTimerContent
 import com.team.digitaldetox.feature.activity.ui.GreenButton
 import com.team.digitaldetox.feature.activity.ui.Ink
@@ -31,13 +35,15 @@ import com.team.digitaldetox.feature.activity.ui.MissionListContent
 import com.team.digitaldetox.feature.activity.ui.MissionResultContent
 import com.team.digitaldetox.feature.activity.ui.Paper
 import com.team.digitaldetox.feature.activity.ui.PaperButton
+import com.team.digitaldetox.feature.activity.ui.PixelImage
 import kotlinx.coroutines.delay
 import java.util.Locale
 
 /**
  * B. 현실 활동 및 미션 화면 (진입점) — 미션 창 → 타이머 창 → 결과 창
  * AppNavGraph 의 composable("activity") 에서 호출되므로 함수 이름과 매개변수(onBack)는 그대로 유지합니다.
- * 회의 결정: B 는 미션 창만 만들고 배경은 그리지 않습니다. 아래 TEST_BACKDROP 은 혼자 실행해 볼 때 쓰는 임시 단색입니다.
+ * 배경은 저장소의 village_background(마을 그림)를 쓰고, 그 위에 미션 창을 띄웁니다.
+ * 타이머는 백그라운드에서도 시간이 흐르고, 앱이 종료돼도 다시 열면 이어집니다.
  */
 @Composable
 fun ActivityScreen(onBack: () -> Unit) {
@@ -86,6 +92,37 @@ fun ActivityScreen(onBack: () -> Unit) {
         onDispose { stepSensor.stop() }
     }
 
+    // 화면을 열 때: 앱이 꺼져 있던 동안 다른 앱을 썼는지 먼저 확인 (이어진 타이머가 있을 때)
+    LaunchedEffect(Unit) {
+        update(controller.checkAllowedApps())
+    }
+
+    // 타이머가 흐르는 동안 3초마다 허용 앱 확인 (앱이 백그라운드에 있어도 프로세스가 살아 있으면 계속 확인)
+    val ticking = (uiState.page as? ActivityPage.Running)?.isTicking == true
+    LaunchedEffect(ticking) {
+        while (ticking) {
+            delay(3_000)
+            val checked = controller.checkAllowedApps()
+            if (checked.page !is ActivityPage.Running) {
+                showGiveUpDialog = false
+                update(checked)
+                break
+            }
+            // 권한을 방금 허용하고 돌아온 경우 안내 문구를 바꾸기 위해 화면 상태 갱신
+            if (checked.canCheckApps != uiState.canCheckApps) uiState = checked
+        }
+    }
+
+    fun openUsageSettings() {
+        try {
+            context.startActivity(
+                Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: Exception) {
+            update(controller.state(notice = "설정 → 애플리케이션 → 특별한 접근 → 사용 정보 접근에서 OFF:ON을 허용해 주세요."))
+        }
+    }
+
     // 미션 창에서는 2초마다 걸음 수·취침 시간을 다시 읽어 화면을 갱신합니다.
     val onList = uiState.page is ActivityPage.MissionList
     LaunchedEffect(onList) {
@@ -104,51 +141,59 @@ fun ActivityScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        containerColor = TEST_BACKDROP,
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize()) {
-            when (val page = uiState.page) {
-                ActivityPage.MissionList -> MissionListContent(
-                    state = uiState,
-                    policy = controller.policy,
-                    contentPadding = innerPadding,
-                    onClose = onBack,
-                    onStart = { update(controller.startMission(it)) },
-                    onDrawRandom = { update(controller.drawRandomMission()) },
-                    onAddCustom = { title, category, minutes ->
-                        update(controller.addCustomMission(title, category, minutes))
-                    },
-                    onRemoveCustom = { update(controller.removeCustomMission(it)) },
-                    onUnlockSleep = { showUnlockDialog = true },
-                    onRequestStepPermission = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            permissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
-                        }
-                    },
-                    onClaimStepReward = { update(controller.claimStepReward()) },
-                    onAddTestSteps = { update(controller.addTestSteps(1_000)) }
-                )
+    // 배경: 저장소의 마을 그림 위에 미션 창을 띄웁니다.
+    Box(Modifier.fillMaxSize()) {
+        PixelImage(R.drawable.village_background, Modifier.fillMaxSize(), ContentScale.Crop)
 
-                is ActivityPage.Running -> FocusTimerContent(
-                    running = page,
-                    policy = controller.policy,
-                    contentPadding = innerPadding,
-                    elapsedMillis = { controller.elapsedMillis() },
-                    isTargetReached = { controller.isTargetReached() },
-                    onStart = { update(controller.resumeTimer()) },
-                    onPause = { update(controller.pauseTimer()) },
-                    onReset = { update(controller.resetTimer()) },
-                    onClose = { requestCloseTimer() },
-                    onTargetReached = { update(controller.finishMission()) }
-                )
+        Scaffold(
+            containerColor = Color.Transparent,
+            snackbarHost = { SnackbarHost(snackbarHostState) }
+        ) { innerPadding ->
+            Box(modifier = Modifier.fillMaxSize()) {
+                when (val page = uiState.page) {
+                    ActivityPage.MissionList -> MissionListContent(
+                        state = uiState,
+                        policy = controller.policy,
+                        contentPadding = innerPadding,
+                        onClose = onBack,
+                        onStart = { update(controller.startMission(it)) },
+                        onDrawRandom = { update(controller.drawRandomMission()) },
+                        onAddCustom = { title, category, minutes ->
+                            update(controller.addCustomMission(title, category, minutes))
+                        },
+                        onRemoveCustom = { update(controller.removeCustomMission(it)) },
+                        onUnlockSleep = { showUnlockDialog = true },
+                        onRequestStepPermission = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                permissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                            }
+                        },
+                        onClaimStepReward = { update(controller.claimStepReward()) },
+                        onAddTestSteps = { update(controller.addTestSteps(1_000)) }
+                    )
 
-                is ActivityPage.Result -> MissionResultContent(
-                    completion = page.completion,
-                    contentPadding = innerPadding,
-                    onDone = { update(controller.backToList()) }
-                )
+                    is ActivityPage.Running -> FocusTimerContent(
+                        running = page,
+                        policy = controller.policy,
+                        allowedAppLabels = uiState.allowedAppLabels,
+                        canCheckApps = uiState.canCheckApps,
+                        onOpenUsageSettings = { openUsageSettings() },
+                        contentPadding = innerPadding,
+                        elapsedMillis = { controller.elapsedMillis() },
+                        isTargetReached = { controller.isTargetReached() },
+                        onStart = { update(controller.resumeTimer()) },
+                        onPause = { update(controller.pauseTimer()) },
+                        onReset = { update(controller.resetTimer()) },
+                        onClose = { requestCloseTimer() },
+                        onTargetReached = { update(controller.finishMission()) }
+                    )
+
+                    is ActivityPage.Result -> MissionResultContent(
+                        completion = page.completion,
+                        contentPadding = innerPadding,
+                        onDone = { update(controller.backToList()) }
+                    )
+                }
             }
         }
     }
@@ -200,8 +245,6 @@ fun ActivityScreen(onBack: () -> Unit) {
     }
 }
 
-/** 혼자 실행해 볼 때 쓰는 임시 배경색. 팀장님이 병합하면서 마을 화면 위에 올리면 바뀝니다. */
-private val TEST_BACKDROP = Color(0xFFB9D9A0)
 
 /** 종이색 확인 창 (초록 버튼 = confirm, 종이 버튼 = dismiss) */
 @Composable

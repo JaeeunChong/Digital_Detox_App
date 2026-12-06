@@ -24,7 +24,8 @@ import com.team.digitaldetox.feature.activity.model.MissionType
 
 /**
  * 결과 창 (타이머가 끝났을 때, 걸음 보상을 받았을 때).
- * result_success / result_stopped 이미지가 들어오면 그 이미지, 없으면 체크 이미지를 씁니다.
+ * 결과 로고: result_success / result_stopped 이미지가 들어오면 그 이미지,
+ * 지금은 저장소의 achievement_03(메달, 성공)과 check_empty(실패)를 씁니다.
  */
 @Composable
 fun MissionResultContent(
@@ -34,15 +35,23 @@ fun MissionResultContent(
 ) {
     val success = completion.outcome == MissionOutcome.SUCCESS
 
-    MissionWindowFrame(contentPadding = contentPadding, title = "결과",centered = true, onClose = onDone) {
-        OptionalPixelImage(
-            if (success) "result_success" else "result_stopped",
-            Modifier.align(Alignment.CenterHorizontally).size(96.dp)
-        ) {
-            PixelImage(
-                if (success) R.drawable.check_filled else R.drawable.check_empty,
-                Modifier.size(88.dp)
-            )
+    MissionWindowFrame(contentPadding = contentPadding, title = "결과", centered = true, onClose = onDone) {
+        // 결과 로고: 성공 = 메달, 다른 앱 사용 = 자물쇠, 중간 종료 = 그림 없음
+        // (result_success / result_stopped 이미지가 저장소에 들어오면 그 이미지를 씁니다)
+        when (completion.outcome) {
+            MissionOutcome.SUCCESS -> OptionalPixelImage(
+                "result_success",
+                Modifier.align(Alignment.CenterHorizontally).size(96.dp)
+            ) {
+                PixelImage(R.drawable.achievement_03, Modifier.size(88.dp))
+            }
+            MissionOutcome.USED_OTHER_APP -> OptionalPixelImage(
+                "result_stopped",
+                Modifier.align(Alignment.CenterHorizontally).size(96.dp)
+            ) {
+                PixelImage(R.drawable.world_icon_lock, Modifier.size(80.dp))
+            }
+            MissionOutcome.GAVE_UP -> Unit
         }
         Text(
             if (completion.type == MissionType.STEPS) "걸음 목표 달성" else completion.outcome.label,
@@ -83,6 +92,8 @@ fun MissionResultContent(
             when {
                 completion.type == MissionType.STEPS -> "오늘 걸음 목표를 채웠어요!"
                 success -> "목표 시간을 채웠어요!"
+                completion.outcome == MissionOutcome.USED_OTHER_APP ->
+                    "타이머 중에 허용하지 않은 앱(${completion.usedAppLabel ?: "다른 앱"})을 사용해서 보상을 받지 못했어요."
                 else -> "목표 시간 전에 그만둬서 보상을 받지 못했어요."
             },
             modifier = Modifier.fillMaxWidth(),

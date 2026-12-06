@@ -30,20 +30,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.paint
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.team.digitaldetox.R
 
 /*
  * B 미션 창들이 함께 쓰는 픽셀아트 UI 부품 (미션 창·타이머 창·결과 창)
@@ -68,16 +69,16 @@ internal val Warn = Color(0xFFB3261E)
 internal val HintInk = Color(0xFF7A4A2A)
 
 /**
- * 미션 창 틀 (Figma '미션'·'타이머' 팝업): 위쪽 제목 배지, 오른쪽 위 X, 계단식 종이 패널.
+ * 미션 창 틀 (Figma '미션'·'타이머' 팝업): 위쪽 제목 배지, 오른쪽 위 X, 종이 패널(panel_beige 이미지).
  * @param contentPadding 상태바·내비게이션바 영역
- * @param badgeIconName 배지 왼쪽 아이콘 이미지 이름. 저장소에 그 이미지가 없으면 글자만 표시
+ * @param badgeIcons 배지 왼쪽 아이콘 후보 이미지 이름. 저장소에 있는 첫 번째 이미지를 쓰고, 하나도 없으면 글자만 표시
  * @param centered true 면 창을 화면 세로 가운데에 둡니다 (타이머 창·결과 창). 내용이 화면보다 길면 스크롤됩니다.
  */
 @Composable
 internal fun MissionWindowFrame(
     contentPadding: PaddingValues,
     title: String,
-    badgeIconName: String? = null,
+    badgeIcons: List<String> = emptyList(),
     centered: Boolean = false,
     onClose: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
@@ -99,7 +100,7 @@ internal fun MissionWindowFrame(
                     Spacer(Modifier.height(28.dp)) // 제목 배지·X 버튼과 내용이 겹치지 않도록
                     content()
                 }
-                TitleBadge(title, badgeIconName, Modifier.align(Alignment.TopCenter))
+                TitleBadge(title, badgeIcons, Modifier.align(Alignment.TopCenter))
                 CloseButton(onClose, Modifier.align(Alignment.TopEnd).padding(top = 44.dp, end = 16.dp))
             }
         }
@@ -107,7 +108,8 @@ internal fun MissionWindowFrame(
 }
 
 @Composable
-private fun TitleBadge(title: String, iconName: String?, modifier: Modifier) {
+private fun TitleBadge(title: String, iconNames: List<String>, modifier: Modifier) {
+    val iconId = iconNames.map { drawableIdOrZero(it) }.firstOrNull { it != 0 }
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
@@ -116,8 +118,8 @@ private fun TitleBadge(title: String, iconName: String?, modifier: Modifier) {
             .padding(horizontal = 20.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (iconName != null && drawableIdOrZero(iconName) != 0) {
-            OptionalPixelImage(iconName, Modifier.size(40.dp)) {}
+        if (iconId != null) {
+            PixelImage(iconId, Modifier.size(40.dp))
             Spacer(Modifier.width(8.dp))
         }
         Text(title, color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Black)
@@ -179,55 +181,17 @@ internal fun OptionalPixelImage(
     }
 }
 
-/** 온보딩과 같은 계단식 종이 패널 외곽선 */
-private fun paperOutline(w: Float, h: Float, inset: Float, corner: Float): Path {
-    val l = inset
-    val r = w - inset
-    val t = inset + 4f
-    val b = h - inset
-    val c = corner
-    return Path().apply {
-        moveTo(l + c, t)
-        lineTo(r - c * 1.6f, t)
-        lineTo(r - c * 1.6f, t - 4f)
-        lineTo(r - c * .8f, t - 4f)
-        lineTo(r - c * .8f, t + c * .28f)
-        lineTo(r - c * .42f, t + c * .28f)
-        lineTo(r - c * .42f, t + c * .55f)
-        lineTo(r, t + c * .55f)
-        lineTo(r, b - c)
-        lineTo(r - c * .25f, b - c)
-        lineTo(r - c * .25f, b - c * .45f)
-        lineTo(r - c * .55f, b - c * .45f)
-        lineTo(r - c * .55f, b)
-        lineTo(l + c * .6f, b)
-        lineTo(l + c * .6f, b - c * .18f)
-        lineTo(l + c * .28f, b - c * .18f)
-        lineTo(l + c * .28f, b - c * .55f)
-        lineTo(l, b - c * .55f)
-        lineTo(l, t + c)
-        lineTo(l + c * .3f, t + c)
-        lineTo(l + c * .3f, t + c * .35f)
-        lineTo(l + c, t + c * .35f)
-        close()
-    }
-}
-
+/**
+ * 미션 창 배경: 저장소의 panel_beige(종이 패널) 이미지를 창 크기에 맞춰 늘려 씁니다.
+ * (온보딩과 같은 종이 질감, 회의 결정: 미션 창 배경 이미지 활용)
+ */
 @Composable
 internal fun PaperPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .drawBehind {
-                val corner = 30.dp.toPx()
-                drawPath(paperOutline(size.width, size.height, 0f, corner), DarkEdge)
-                drawPath(paperOutline(size.width, size.height, 4.dp.toPx(), corner), Tan)
-                drawPath(
-                    paperOutline(size.width, size.height, 7.dp.toPx(), corner),
-                    Brush.verticalGradient(listOf(PaperLight, Paper, Color(0xFFFFE9D0)))
-                )
-            }
-            .padding(start = 18.dp, end = 18.dp, top = 30.dp, bottom = 30.dp),
+            .paint(painterResource(R.drawable.panel_beige), contentScale = ContentScale.FillBounds)
+            .padding(start = 20.dp, end = 20.dp, top = 30.dp, bottom = 30.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content
     )

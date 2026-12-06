@@ -6,10 +6,13 @@ enum class MissionOutcome(val label: String) {
     SUCCESS("미션 성공"),
 
     /** 목표 시간 전에 그만둠 → 보상 없음 */
-    GAVE_UP("중간 종료")
+    GAVE_UP("중간 종료"),
+
+    /** 타이머가 도는 동안 허용하지 않은 앱을 사용함 → 보상 없음 */
+    USED_OTHER_APP("다른 앱 사용")
 }
 
-/** 미션 성공 보상 (회의 결정: 경험치 2~30, 재화 100 부근에서 랜덤) */
+/** 미션 성공 보상 (회의 결정: 경험치 20~30, 재화 100 부근에서 랜덤) */
 data class MissionReward(val exp: Int, val coins: Int) {
     companion object {
         val NONE = MissionReward(0, 0)
@@ -32,5 +35,7 @@ data class MissionCompletion(
     val elapsedMinutes: Int,
     val reward: MissionReward,
     /** 끝난 시각 (System.currentTimeMillis 기준) */
-    val completedAtMillis: Long
+    val completedAtMillis: Long,
+    /** USED_OTHER_APP 일 때 사용한 앱 이름 (없으면 null) */
+    val usedAppLabel: String? = null
 )

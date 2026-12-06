@@ -2,22 +2,36 @@ package com.team.digitaldetox.feature.activity
 
 import android.content.Context
 import android.os.SystemClock
+import com.team.digitaldetox.feature.activity.data.DefaultAllowedApps
+import com.team.digitaldetox.feature.activity.data.DefaultSleepSchedule
 import com.team.digitaldetox.feature.activity.data.InMemoryMissionRepository
+import com.team.digitaldetox.feature.activity.data.MissionRepository
+import com.team.digitaldetox.feature.activity.data.NoOpMissionResultListener
 import com.team.digitaldetox.feature.activity.data.SensorStepCounterSource
+import com.team.digitaldetox.feature.activity.data.SharedPrefsTimerStore
+import com.team.digitaldetox.feature.activity.data.UsageStatsAppUsageSource
 import com.team.digitaldetox.feature.activity.domain.MissionGenerator
 import java.time.LocalDate
 import java.time.LocalTime
 
-/** B 기능에 필요한 객체 묶음 */
+/**
+ * B 기능에 필요한 객체 묶음.
+ * 병합 담당은 ActivityDependencies.get(context) 로 꺼내서 다른 화면에서 읽을 수 있습니다.
+ * - repository.completions(): 미션 완료 기록 (기록·업적 화면용)
+ * - stepSensor.todaySteps(): 오늘 걸음 수 (만보기·기록 화면용)
+ */
 internal class ActivityModule(
     val controller: ActivityController,
-    val stepSensor: SensorStepCounterSource
+    val stepSensor: SensorStepCounterSource,
+    val repository: MissionRepository
 )
 
 /**
- * B 기능의 객체 연결 지점 (B 안에서만 완결).
+ * B 기능의 객체 연결 지점.
  * 앱이 켜져 있는 동안 하나만 유지되므로, 홈에 다녀오거나 화면을 회전해도 진행 중인 타이머와 기록이 남습니다.
- * (앱을 완전히 종료하면 미션 기록은 사라짐 — 영구 저장은 팀에서 정한 뒤)
+ * 진행 중인 타이머는 B 전용 저장소에도 저장되어, 앱이 종료돼도 다시 열면 이어집니다.
+ *
+ * ▼ 병합 담당: 다른 파트와 연결할 때는 아래 '연결 자리' 세 줄의 기본값만 바꾸면 됩니다.
  */
 internal object ActivityDependencies {
     @Volatile
@@ -30,13 +44,21 @@ internal object ActivityDependencies {
 
     private fun create(appContext: Context): ActivityModule {
         val stepSensor = SensorStepCounterSource(appContext)
+        val repository = InMemoryMissionRepository()
         val controller = ActivityController(
-            repository = InMemoryMissionRepository(),
+            repository = repository,
             generator = MissionGenerator(),
             stepSource = stepSensor,
-            clock = AndroidActivityClock
+            clock = AndroidActivityClock,
+            appUsage = UsageStatsAppUsageSource(appContext),
+            ownPackage = appContext.packageName,
+            timerStore = SharedPrefsTimerStore(appContext),
+            // ---- 연결 자리 (지금은 B 기본값) ----
+            sleepSchedule = DefaultSleepSchedule,          // 온보딩 취침·기상 시간
+            allowedApps = DefaultAllowedApps,              // 온보딩 '계속 사용할 앱' 선택
+            resultListener = NoOpMissionResultListener     // 미션 결과 → 마을 경험치·재화, 업적, 기록
         )
-        return ActivityModule(controller, stepSensor)
+        return ActivityModule(controller, stepSensor, repository)
     }
 }
 
