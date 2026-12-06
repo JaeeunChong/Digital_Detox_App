@@ -47,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.team.digitaldetox.R
+import com.team.digitaldetox.feature.shop.GiftItem
+import com.team.digitaldetox.feature.shop.GiftStorage
 import com.team.digitaldetox.feature.shop.HomeShopTabs
 import com.team.digitaldetox.feature.shop.ShopItem
 import com.team.digitaldetox.feature.shop.ShopOwnership
@@ -154,6 +156,8 @@ fun WorldScreen(
     // The character wears the outfit in use, so buying or using one in the shop changes it at once.
     // Decoded once per outfit and shared: the picture is large, so loading it twice wastes memory.
     val characterBitmap = ImageBitmap.imageResource(characterImage(character, ownership.outfitInUse()))
+    // The shop storage: the gifts put down on each land. Read again when the shop closes.
+    var gifts by remember(context, showShop) { mutableStateOf(GiftStorage.load(context)) }
     // Opens on the land the character is on. The pager keeps its page through rotation itself.
     val pagerState = rememberPagerState(initialPage = characterPage) { lands.size }
     LaunchedEffect(current, lands, characterPage) { store.save(VillageState(current, lands, characterPage)) }
@@ -213,6 +217,7 @@ fun WorldScreen(
                     // Page n is the land of region n and shows what was bought in its shop. The
                     // three residents always live on the home land.
                     decor = if (page == 0) homeResidents() else ownership.shownIn(page),
+                    placedGifts = gifts.placedOn(page),
                     bridge = lands.bridgeAt(page, current),
                     onBridgeClick = {
                         scope.launch {
@@ -286,6 +291,9 @@ fun WorldScreen(
                 showLeaves = false,
                 // Residents the land on screen can hold: 2 on a normal land, 3 on a good one.
                 residentSlots = lands[pagerState.currentPage].residentSlots,
+                // Gifts from the storage go on the land on screen (0 is the home land).
+                giftLand = pagerState.currentPage,
+                onGiftsChange = { gifts = it },
                 tabs = if (pagerState.currentPage == 0) HomeShopTabs else ShopTab.entries,
                 modifier = Modifier
                     .safeDrawingPadding()
@@ -422,6 +430,7 @@ private fun LandPage(
     progress: VillageProgress,
     characterBitmap: ImageBitmap,
     decor: List<ShopItem>,
+    placedGifts: Map<Int, GiftItem>,
     bridge: Bridge,
     onBridgeClick: () -> Unit,
     onUnlock: () -> Unit,
@@ -435,6 +444,8 @@ private fun LandPage(
                 LandImage(stageImage(it))
             }
         }
+        // Squirrel gifts lie on the grass, behind everything that stands.
+        if (land.isUnlocked) PlacedGifts(placedGifts, isHome)
         // The residents stand on the home land, and bought items on an open land, behind the character.
         if (isHome) {
             LandDecor(decor, spotOf = { homeResidentSpot(it.id) })

@@ -1,5 +1,6 @@
 package com.team.digitaldetox.feature.world
 
+import com.team.digitaldetox.feature.shop.GiftStorage
 import com.team.digitaldetox.feature.shop.ShopCatalog
 import com.team.digitaldetox.feature.shop.ShopTab
 import org.junit.Assert.assertEquals
@@ -39,6 +40,20 @@ class LandDecorTest {
             assertTrue(item.id, spot.bottomCenter.x - spot.width / 2 >= 0f && spot.bottomCenter.x + spot.width / 2 <= 1f)
         }
         assertNull(homeResidentSpot("house_small"))
+    }
+
+    @Test
+    fun everyLandHasThreeGiftPlacesInsideThePicture() {
+        listOf(false, true).forEach { isHome ->
+            repeat(GiftStorage.PLACES) { i ->
+                val spot = giftSpot(i, isHome)
+                assertNotNull("$isHome $i", spot)
+                spot!!
+                assertTrue(spot.bottomCenter.y in 0f..1f)
+                assertTrue(spot.bottomCenter.x - spot.width / 2 >= 0f && spot.bottomCenter.x + spot.width / 2 <= 1f)
+            }
+            assertNull(giftSpot(GiftStorage.PLACES, isHome))
+        }
     }
 
     @Test
