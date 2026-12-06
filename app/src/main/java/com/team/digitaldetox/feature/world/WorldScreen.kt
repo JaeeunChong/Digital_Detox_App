@@ -90,6 +90,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.Saver
@@ -249,8 +250,12 @@ fun WorldScreen(
         // phones only get the dark layer below, which is enough to make the window stand out.
         Box(Modifier.fillMaxSize().then(if (showShop) Modifier.blur(ShopBlur) else Modifier)) {
             // The pager keeps its own drag handling, so the user can also swipe between lands.
+            // One beat for the character on every land.
+            // Read only while drawing, so the screen is not recomposed on every frame.
+            val idle = rememberIdleBeat()
             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                 LandPage(
+                    idle = idle,
                     land = lands[page],
                     isHome = page == 0,
                     showCharacter = page == characterPage,
@@ -468,6 +473,7 @@ private val NoticeShadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.
  */
 @Composable
 private fun LandPage(
+    idle: State<Float>,
     land: VillageRegion,
     isHome: Boolean,
     showCharacter: Boolean,
@@ -514,7 +520,7 @@ private fun LandPage(
                 enter = fadeIn(tween(250)) + scaleIn(initialScale = 0.6f, animationSpec = tween(350)),
                 exit = fadeOut(tween(150))
             ) {
-                BouncingCharacter(characterBitmap)
+                BouncingCharacter(characterBitmap, idle)
             }
         }
         // Gift bubbles over the residents, in front of the character so they can always be tapped.
@@ -776,17 +782,7 @@ private const val NoticeMillis = 2_200L
  * while the feet stay on the ground. Uses the existing image (no extra frames).
  */
 @Composable
-private fun BouncingCharacter(characterBitmap: ImageBitmap, modifier: Modifier = Modifier) {
-    val bounce = rememberInfiniteTransition(label = "characterBounce")
-    val heightScale by bounce.animateFloat(
-        initialValue = 1f,
-        targetValue = SquashedHeightScale,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = BounceHalfCycleMillis, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "characterHeightScale"
-    )
+private fun BouncingCharacter(characterBitmap: ImageBitmap, idle: State<Float>, modifier: Modifier = Modifier) {
     Image(
         bitmap = characterBitmap,
         contentDescription = "마을에 있는 캐릭터",
@@ -795,7 +791,7 @@ private fun BouncingCharacter(characterBitmap: ImageBitmap, modifier: Modifier =
             // Scale in the draw phase only, so the layout around the character stays still.
             .graphicsLayer {
                 transformOrigin = TransformOrigin(pivotFractionX = 0.5f, pivotFractionY = FeetLine)
-                scaleY = heightScale
+                scaleY = 1f - (1f - SquashedHeightScale) * idle.value
             },
         filterQuality = FilterQuality.None
     )
@@ -809,9 +805,6 @@ private val HomeCharacterSpot = Offset(0.5f, 0.5f)
 
 /** Height of the character at the lowest point of a bob (1.0 = normal height). */
 private const val SquashedHeightScale = 0.94f
-
-/** Time to squash once (the same time again to stretch back), in milliseconds. */
-private const val BounceHalfCycleMillis = 450
 
 /**
  * Where the feet are, as a share of the image height. character_boy and character_girl

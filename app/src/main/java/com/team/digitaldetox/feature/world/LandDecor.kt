@@ -1,5 +1,6 @@
 package com.team.digitaldetox.feature.world
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
@@ -108,6 +110,22 @@ internal fun homeResidents(): List<ShopItem> = ShopCatalog.itemsFor(ShopTab.Resi
 internal fun LandDecor(items: List<ShopItem>, spotOf: (ShopItem) -> DecorSpot? = ::decorSpot) {
     SpotImages(items.mapNotNull { item -> spotOf(item)?.let { SpotImage(item.id, item.imageRes, it, item.name) } })
 }
+
+/**
+ * The beat the village character moves on: 0 (standing) to 1 (most squashed) and back,
+ * [IdleHalfMillis] each way. The residents stand still.
+ */
+@Composable
+internal fun rememberIdleBeat(): State<Float> =
+    rememberInfiniteTransition(label = "idle").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(IdleHalfMillis, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "idleBeat"
+    )
+
+/** Time to squash once (the same time again to stretch back), in milliseconds. */
+internal const val IdleHalfMillis = 550
 
 /**
  * Draws the squirrel gifts put down on a land, at its gift places ([giftSpot]).
