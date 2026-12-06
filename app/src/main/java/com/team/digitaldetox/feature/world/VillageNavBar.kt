@@ -8,54 +8,50 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.material3.Text
 import com.team.digitaldetox.R
 
 /**
  * The four tabs of the bottom bar.
  *
- * @property label Name under the icon.
- * @property iconRes Pixel-art icon.
+ * @property label Name of the tab, written on its button and read out by screen readers.
+ * @property buttonRes Pixel-art button: a yellow plate with the icon and the name.
  */
-enum class VillageTab(val label: String, @DrawableRes val iconRes: Int) {
+enum class VillageTab(val label: String, @DrawableRes val buttonRes: Int) {
     Mission("미션", R.drawable.world_nav_mission),
-    Shop("상점", R.drawable.shop_icon_stall),
+    Shop("상점", R.drawable.world_nav_shop),
     Achievement("업적", R.drawable.world_nav_trophy),
     Record("기록", R.drawable.world_nav_chart)
 }
 
 /**
  * Wooden pixel-art bar at the bottom of the village with four tabs. The bar keeps the
- * picture's ratio, so its pixels stay square on every screen width. The chosen tab, and a
- * tab while it is pressed, stands on a yellow plate.
+ * picture's ratio, so its pixels stay square on every screen width. Each tab is a yellow
+ * button; the chosen tab, and a tab while it is pressed, sinks a little and darkens.
  *
  * @param selected The tab whose screen is open, or null when none is (the village itself).
  * @param onSelect Called with the tapped tab.
@@ -73,14 +69,14 @@ fun VillageNavBar(selected: VillageTab?, onSelect: (VillageTab) -> Unit, modifie
             horizontalArrangement = Arrangement.spacedBy(cell)
         ) {
             VillageTab.entries.forEach { tab ->
-                NavTab(tab, isSelected = tab == selected, cell = cell, onClick = { onSelect(tab) }, modifier = Modifier.weight(1f))
+                NavTab(tab, isSelected = tab == selected, onClick = { onSelect(tab) }, modifier = Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun NavTab(tab: VillageTab, isSelected: Boolean, cell: Dp, onClick: () -> Unit, modifier: Modifier) {
+private fun NavTab(tab: VillageTab, isSelected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val lit = isSelected || pressed
@@ -91,31 +87,26 @@ private fun NavTab(tab: VillageTab, isSelected: Boolean, cell: Dp, onClick: () -
             .clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        if (lit) {
-            Image(bitmap = ImageBitmap.imageResource(R.drawable.world_nav_selected), contentDescription = null,
-                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.None)
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Image(bitmap = ImageBitmap.imageResource(tab.iconRes), contentDescription = null,
-                modifier = Modifier.size(cell * 7), contentScale = ContentScale.Fit, filterQuality = FilterQuality.None)
-            OutlinedLabel(tab.label, dark = lit, size = (cell.value * 3.2f).sp)
-        }
+        Image(
+            bitmap = ImageBitmap.imageResource(tab.buttonRes),
+            contentDescription = tab.label,
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                val scale = if (lit) PressedScale else 1f
+                scaleX = scale
+                scaleY = scale
+            },
+            contentScale = ContentScale.Fit,
+            // The button pictures are finer than the bar's cells, so they are scaled smoothly.
+            colorFilter = if (lit) PressedTint else null
+        )
     }
 }
 
-/** Bold label: white with a dark brown outline on the wood, plain dark brown on the yellow plate. */
-@Composable
-private fun OutlinedLabel(text: String, dark: Boolean, size: androidx.compose.ui.unit.TextUnit) {
-    val style = TextStyle(fontSize = size, fontWeight = FontWeight.ExtraBold)
-    if (dark) {
-        Text(text, style = style, color = NavInk)
-    } else {
-        Box {
-            Text(text, style = style.copy(drawStyle = Stroke(width = 6f)), color = NavInk)
-            Text(text, style = style, color = Color.White)
-        }
-    }
-}
+/** Size of a pressed or chosen button, as a fraction of its normal size. */
+private const val PressedScale = 0.92f
+
+/** Shade over a pressed or chosen button. */
+private val PressedTint = ColorFilter.tint(Color(0xFFD8C8B0), BlendMode.Modulate)
 
 /**
  * Space the bar takes at the bottom of the village (without the system navigation bar), so
@@ -138,6 +129,3 @@ private const val BarCellsHigh = 18
 
 /** Width of the bar picture in cells. */
 private const val BarCells = 80
-
-/** The outline brown of the pixel art. */
-private val NavInk = Color(0xFF482D22)
