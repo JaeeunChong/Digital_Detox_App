@@ -66,7 +66,7 @@ internal fun NoticeCard(notice: VillageNotice, modifier: Modifier = Modifier) {
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (isLevelUp) {
-                    Text(notice.title, color = CardInk, fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+                    Text(keepWords(notice.title), color = CardInk, fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
                 }
                 notice.imageRes?.let {
                     Image(
@@ -77,7 +77,7 @@ internal fun NoticeCard(notice: VillageNotice, modifier: Modifier = Modifier) {
                     )
                 }
                 notice.lines.forEach {
-                    Text(it, color = CardInk, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    Text(keepWords(it), color = CardInk, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 }
                 // The level-up and gift cards close by themselves, so only the others say how to close them.
                 if (notice.kind == NoticeKind.Opened || notice.kind == NoticeKind.Upgraded) {
@@ -94,7 +94,7 @@ internal fun NoticeCard(notice: VillageNotice, modifier: Modifier = Modifier) {
                         .padding(horizontal = 30.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(notice.title, color = CardInk, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                    Text(keepWords(notice.title), color = CardInk, fontSize = 20.sp, fontWeight = FontWeight.Black)
                 }
             }
             Image(
