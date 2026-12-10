@@ -27,7 +27,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.res.imageResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,7 +68,7 @@ internal fun ResidentTalk(kind: ResidentKind, onTake: () -> Unit, onClose: () ->
                 modifier = Modifier
                     .padding(top = TitleHeight / 2)
                     .fillMaxWidth()
-                    .slicedBackground(ImageBitmap.imageResource(R.drawable.world_notice_panel), PanelSlices)
+                    .dotPanel()
                     .padding(start = 16.dp, end = 16.dp, top = TitleHeight / 2 + 12.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -102,16 +101,7 @@ internal fun ResidentTalk(kind: ResidentKind, onTake: () -> Unit, onClose: () ->
                         Text(line, color = CardInk, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 21.sp)
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .height(TitleHeight)
-                        .slicedBackground(ImageBitmap.imageResource(R.drawable.world_notice_title), PlateSlices)
-                        .clickable(role = Role.Button, onClick = onTake)
-                        .padding(horizontal = 36.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("${kind.giftLabel} 받기", color = CardInk, fontSize = 18.sp, fontWeight = FontWeight.Black)
-                }
+                DotButton("${kind.giftLabel} 받기", onClick = onTake)
             }
             // Name plate over the window's top edge.
             Box(
