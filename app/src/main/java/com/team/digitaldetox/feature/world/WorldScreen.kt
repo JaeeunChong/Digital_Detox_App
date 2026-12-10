@@ -122,9 +122,9 @@ private val Green = Color(0xFF73C33B)
  * with [VillageStore], so it stays after the app is closed, and is kept through rotation.
  *
  * @param onBack Returns to the test home. There is no button for it: the phone's back key calls it.
- * @param progress Level and affinity from the residents. Defaults to [VillageProgress.Sample]
- *   until the data sources are agreed in issue #4. Only a progress ahead of the saved one is
- *   applied, so a saved village is not pulled back to the sample.
+ * @param progress Level and affinity from the residents. Defaults to [VillageProgress.Start]
+ *   (Lv. 1, no leaves) until the data sources are agreed in issue #4. Only a progress ahead of
+ *   the saved one is applied, so a saved village is never pulled back.
  * @param character "boy" or "girl", the character chosen in onboarding.
  * @param nickname Name typed in onboarding, shown right of the level. Nothing is shown if blank.
  * @param onTab Called when a tab of the bottom bar other than the shop is tapped, to open that screen.
@@ -134,7 +134,7 @@ private val Green = Color(0xFF73C33B)
 @Composable
 fun WorldScreen(
     onBack: () -> Unit,
-    progress: VillageProgress = VillageProgress.Sample,
+    progress: VillageProgress = VillageProgress.Start,
     character: String = "boy",
     nickname: String = "",
     onTab: (VillageTab) -> Unit = {}
