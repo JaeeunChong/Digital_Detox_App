@@ -7,7 +7,7 @@ enum class NoticeKind { Plain, LevelUp, Opened, Upgraded }
  * Short message that pops up on the village screen.
  *
  * @property title First line, e.g. "새 땅이 열렸습니다". For [NoticeKind.LevelUp] it is the new
- *   level, e.g. "Lv. 6", shown under the "Level up" picture.
+ *   level in a sentence, e.g. "레벨 6이 되었습니다!", shown under the "Level up" picture.
  * @property lines What the event gave the user, one per line. May be empty.
  * @property kind Which card shows it. A plain notice hides by itself; a card stays until tapped.
  */
@@ -35,8 +35,15 @@ data class VillageNotice(
             val upgrades = lands.filter { it.nextUpgrade?.level in reached }.map { "${it.name} 강화 가능!" }
             val nextLevel = lands.nextLockedIndex()?.let { lands[it].unlock?.level }
             val nextLand = if (nextLevel in reached && lands.canOpenNext(after)) NextLandLines else emptyList()
-            return VillageNotice("Lv. ${after.level}", upgrades + nextLand, NoticeKind.LevelUp)
+            return VillageNotice(levelReached(after.level), upgrades + nextLand, NoticeKind.LevelUp)
         }
+
+        /**
+         * "레벨 6이 되었습니다!": the particle follows how the number is read. 2 (이), 4 (사),
+         * 5 (오) and 9 (구) end in a vowel and take 가; the rest, 10 and 100 included, take 이.
+         */
+        fun levelReached(level: Int): String =
+            "레벨 $level${if (level % 10 in setOf(2, 4, 5, 9)) "가" else "이"} 되었습니다!"
 
         /** Notice for opening [land] (already opened): it can now hold its first resident. */
         fun opened(land: VillageRegion): VillageNotice =

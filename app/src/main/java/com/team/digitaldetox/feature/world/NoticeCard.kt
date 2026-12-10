@@ -67,7 +67,7 @@ internal fun NoticeCard(notice: VillageNotice, modifier: Modifier = Modifier) {
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (isLevelUp) {
-                    Text(notice.title, color = CardInk, fontSize = 34.sp, fontWeight = FontWeight.Black)
+                    Text(notice.title, color = CardInk, fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
                 }
                 notice.lines.forEach {
                     Text(it, color = CardInk, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)

@@ -15,7 +15,7 @@ class VillageNoticeTest {
     fun levelUp_toLevel5_withEnoughLeaves_pointsToBridgeWithoutName() {
         // Land 1 comes after the home land, which is already good.
         val notice = VillageNotice.levelUp(oldLevel = 4, after = at(5, 500), lands = lands)
-        assertEquals("Lv. 5", notice.title)
+        assertEquals("레벨 5가 되었습니다!", notice.title)
         assertEquals(NoticeKind.LevelUp, notice.kind)
         assertEquals(canOpen, notice.lines)
     }
@@ -77,5 +77,15 @@ class VillageNoticeTest {
     fun upgraded_toGoodWhenNextLandCanOpen_pointsToBridge() {
         val good = lands[1].copy(isUnlocked = true, stage = LandStage.GOOD)
         assertEquals(canOpen, VillageNotice.upgraded(good, opensNext = true).lines.drop(2))
+    }
+
+    @Test
+    fun levelReached_particleFollowsHowTheNumberIsRead() {
+        assertEquals("레벨 6이 되었습니다!", VillageNotice.levelReached(6))
+        assertEquals("레벨 2가 되었습니다!", VillageNotice.levelReached(2))
+        assertEquals("레벨 9가 되었습니다!", VillageNotice.levelReached(9))
+        assertEquals("레벨 10이 되었습니다!", VillageNotice.levelReached(10))
+        assertEquals("레벨 14가 되었습니다!", VillageNotice.levelReached(14))
+        assertEquals("레벨 21이 되었습니다!", VillageNotice.levelReached(21))
     }
 }
