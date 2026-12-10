@@ -65,12 +65,13 @@ data class VillageNotice(
             VillageNotice("새 땅이 열렸습니다", listOf("주민 ${land.residentSlots}명 배치 가능!"), NoticeKind.Opened)
 
         /**
-         * Notice for raising [land] (already upgraded) one stage: it can hold one more resident.
+         * Notice for raising [land] (already upgraded) one stage, as "황폐한 땅 → 들판": it can hold
+         * one more resident.
          * If that finished the land and the next land can now open ([opensNext]), says so too.
          */
         fun upgraded(land: VillageRegion, opensNext: Boolean = false): VillageNotice = VillageNotice(
             "땅 강화 완료!",
-            listOf("${land.name} → ${land.stage.label}", "주민 수 증가! 최대 ${land.residentSlots}명") +
+            listOf("${land.stage.previous().label} → ${land.stage.label}", "주민 수 증가! 최대 ${land.residentSlots}명") +
                 if (opensNext) NextLandLines else emptyList(),
             NoticeKind.Upgraded
         )

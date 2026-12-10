@@ -12,6 +12,9 @@ enum class LandStage(val label: String, val residentSlots: Int) {
     NORMAL("들판", 2),
     GOOD("꽃밭", 3);
 
+    /** The stage before this one; the first stage has none and gives itself. */
+    fun previous(): LandStage = entries[(ordinal - 1).coerceAtLeast(0)]
+
     /** The next stage, or null if this is already the best one. */
     val next: LandStage?
         get() = entries.getOrNull(ordinal + 1)
