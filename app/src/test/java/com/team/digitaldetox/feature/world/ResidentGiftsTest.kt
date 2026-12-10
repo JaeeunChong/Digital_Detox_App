@@ -108,4 +108,15 @@ class ResidentGiftsTest {
             ResidentStock.decode("7|2|Bird:2,Cat:1,Rabbit:x,Squirrel:9,junk")
         )
     }
+
+    @Test
+    fun everyResidentHasThreeTalksAboutItsGift() {
+        ResidentKind.entries.forEach { kind ->
+            assertEquals(3, kind.talks.size)
+            assertTrue(kind.talks.all { it.isNotBlank() })
+        }
+        assertTrue(ResidentKind.Bird.talks.all { "나뭇잎" in it })
+        assertTrue(ResidentKind.Rabbit.talks.all { "경험치" in it })
+        assertTrue(ResidentKind.Squirrel.talks.all { "상자" in it })
+    }
 }

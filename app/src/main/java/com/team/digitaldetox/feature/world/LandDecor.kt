@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import androidx.annotation.DrawableRes
@@ -181,8 +182,8 @@ private fun SpotImages(images: List<SpotImage>) {
 /**
  * Draws a bubble over each resident in [ready] whose gifts are waiting, using the same spots as
  * [LandDecor]. The bubble floats just above the resident's head and bobs gently; with two or
- * more gifts a red number badge sits on its top right corner. Tapping it calls [onTap] with
- * that resident.
+ * more gifts a red number badge sits on its top right corner. Tapping the bubble or the
+ * resident itself calls [onTap] with that resident.
  *
  * @param ready Gifts waiting per resident (`ResidentStock.count`).
  */
@@ -211,7 +212,16 @@ internal fun ResidentBubbles(
                 val residentHeight = spot.width * box.width * resident.height / resident.width
                 val size = BubbleWidth * box.width
                 val bottom = stretchPoint(spot.bottomCenter, box)
-                val label = if (count > 1) "${kind.label}의 선물 ${count}개 받기" else "${kind.label}의 선물 받기"
+                val label = if (count > 1) "${kind.label}와 이야기하기, 선물 ${count}개" else "${kind.label}와 이야기하기, 선물 있음"
+                // The resident under the bubble can be tapped too; the bubble already reads the label.
+                val residentWidth = spot.width * box.width
+                Box(
+                    Modifier
+                        .offset(x = (bottom.x - residentWidth / 2).dp, y = (bottom.y - residentHeight).dp)
+                        .size(residentWidth.dp, residentHeight.dp)
+                        .clearAndSetSemantics { }
+                        .clickable { onTap(kind) }
+                )
                 Box(
                     Modifier
                         .offset(x = (bottom.x - size / 2).dp, y = (bottom.y - residentHeight - size - 2f + bob).dp)

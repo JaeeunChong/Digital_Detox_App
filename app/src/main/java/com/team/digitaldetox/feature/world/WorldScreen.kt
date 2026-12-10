@@ -152,6 +152,8 @@ fun WorldScreen(
     // settled on an open land, so a half-swiped screen never shows two characters.
     var characterPage by rememberSaveable { mutableIntStateOf(saved?.characterPage ?: 0) }
     var notice by remember { mutableStateOf<VillageNotice?>(null) }
+    // The resident whose talk window is open; its gift is taken from the window's button.
+    var talking by remember { mutableStateOf<ResidentKind?>(null) }
     var showShop by rememberSaveable { mutableStateOf(false) }
     // What was bought in the shop. Held here so a purchase shows on the land as soon as it is made.
     var ownership by remember(context) { mutableStateOf(ShopOwnership.load(context)) }
@@ -277,7 +279,7 @@ fun WorldScreen(
                     decor = if (page == 0) homeResidents() else ownership.shownIn(page),
                     bubbles = bubblesOn(page),
                     placedGifts = gifts.placedOn(page),
-                    onBubble = ::takeGift,
+                    onBubble = { talking = it },
                     bridge = lands.bridgeAt(page, current),
                     onBridgeClick = {
                         scope.launch {
@@ -320,6 +322,16 @@ fun WorldScreen(
                     .navigationBarsPadding()
                     .padding(start = NavBarSide, end = NavBarSide, bottom = NavBarBottom)
             )
+            talking?.let { kind ->
+                ResidentTalk(
+                    kind,
+                    onTake = {
+                        talking = null
+                        takeGift(kind)
+                    },
+                    onClose = { talking = null }
+                )
+            }
             // A plain notice lets swipes and taps pass through; a card catches taps and closes.
             NoticeOverlay(notice, onDismiss = { notice = null })
         }
