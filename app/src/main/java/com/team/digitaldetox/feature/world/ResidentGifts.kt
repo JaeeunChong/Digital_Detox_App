@@ -8,6 +8,7 @@ import com.team.digitaldetox.feature.shop.ShopItem
 import com.team.digitaldetox.feature.shop.ShopOwnership
 import com.team.digitaldetox.feature.shop.ShopTab
 import com.team.digitaldetox.feature.shop.SquirrelGift
+import java.time.LocalDate
 import kotlin.random.Random
 
 /**
@@ -18,13 +19,13 @@ import kotlin.random.Random
  * @property bubbleRes Pixel-art bubble shown over the resident while its gift is ready.
  */
 enum class ResidentKind(val id: String, val label: String, @DrawableRes val bubbleRes: Int) {
-    /** Gives leaves every day. */
+    /** Gives leaves on every day the app is opened. */
     Bird("resident_bird", "새", R.drawable.world_bubble_leaf),
 
-    /** Gives exp (affinity, which raises the village level) every day. */
+    /** Gives exp (affinity, which raises the village level) on every day the app is opened. */
     Rabbit("resident_rabbit", "토끼", R.drawable.world_bubble_exp),
 
-    /** Gives a gift box for the shop's storage every [SquirrelGift.DAYS_BETWEEN] days. */
+    /** Gives a gift box for the shop's storage every [SquirrelGift.DAYS_BETWEEN] days the app is opened. */
     Squirrel("resident_squirrel", "다람쥐", R.drawable.world_bubble_gift);
 
     companion object {
@@ -84,42 +85,87 @@ object ResidentGifts {
 }
 
 /**
- * The last day the bird and the rabbit gave their gift. (The squirrel's day is kept in the
- * shop storage, `GiftStorage.lastGiftDay`, so its 3-day wait is in one place.)
+ * Gifts the residents have ready, which pile up only on days the app is opened.
  *
- * @property lastDay Epoch day of the last gift per kind; a missing kind never gave one.
+ * On each new day the app is opened ([visit]), the bird and the rabbit get one more gift, and
+ * the squirrel gets a box on the first visit and then every [SquirrelGift.DAYS_BETWEEN] visits.
+ * Days the app stays closed add nothing. Each resident keeps at most [MAX_READY] gifts, and
+ * tapping its bubble takes them all ([taken]).
+ *
+ * @property lastVisit Epoch day the app was last opened, or null if never.
+ * @property visits Number of days the app was opened.
+ * @property ready Gifts waiting per resident; a missing kind has none.
  */
-data class DailyGifts(val lastDay: Map<ResidentKind, Long> = emptyMap()) {
+data class ResidentStock(
+    val lastVisit: Long? = null,
+    val visits: Int = 0,
+    val ready: Map<ResidentKind, Int> = emptyMap()
+) {
 
-    /** True if [kind] has not given its gift on [today] yet. */
-    fun isReady(kind: ResidentKind, today: Long): Boolean = lastDay[kind] != today
+    /** Returns how many gifts [kind] has ready. */
+    fun count(kind: ResidentKind): Int = ready[kind] ?: 0
 
-    /** Returns these gifts with [kind]'s gift taken on [today]. */
-    fun taken(kind: ResidentKind, today: Long): DailyGifts = copy(lastDay = lastDay + (kind to today))
+    /**
+     * Returns the stock after the app is opened on [today]. A second visit on the same day,
+     * or a clock set back to an earlier day, changes nothing.
+     */
+    fun visit(today: Long): ResidentStock {
+        if (lastVisit != null && today <= lastVisit) return this
+        val squirrelDay = visits % SquirrelGift.DAYS_BETWEEN == 0
+        val added = ResidentKind.entries.filter { it != ResidentKind.Squirrel || squirrelDay }
+        return ResidentStock(
+            lastVisit = today,
+            visits = visits + 1,
+            ready = ready + added.associateWith { minOf(count(it) + 1, MAX_READY) }
+        )
+    }
 
-    /** Turns the days into one line of text for saving. Read it back with [decode]. */
-    fun encode(): String = lastDay.entries.joinToString(",") { "${it.key.name}:${it.value}" }
+    /** Returns the stock with every gift of [kind] taken. */
+    fun taken(kind: ResidentKind): ResidentStock = copy(ready = ready - kind)
+
+    /** Turns the stock into one line of text for saving. Read it back with [decode]. */
+    fun encode(): String =
+        "${lastVisit ?: ""}|$visits|" + ready.entries.joinToString(",") { "${it.key.name}:${it.value}" }
 
     companion object {
-        /** Reads days saved with [encode]. Parts it cannot read are skipped. */
-        fun decode(text: String?): DailyGifts = DailyGifts(
-            text.orEmpty().split(",").mapNotNull { entry ->
-                val (name, day) = entry.split(":").takeIf { it.size == 2 } ?: return@mapNotNull null
+        /** Most gifts one resident keeps waiting. */
+        const val MAX_READY = 3
+
+        /** Reads a stock saved with [encode]. Parts it cannot read are skipped. */
+        fun decode(text: String?): ResidentStock {
+            val parts = text.orEmpty().split("|")
+            if (parts.size != 3) return ResidentStock()
+            val ready = parts[2].split(",").mapNotNull { entry ->
+                val (name, n) = entry.split(":").takeIf { it.size == 2 } ?: return@mapNotNull null
                 val kind = ResidentKind.entries.firstOrNull { it.name == name } ?: return@mapNotNull null
-                kind to (day.toLongOrNull() ?: return@mapNotNull null)
+                kind to (n.toIntOrNull()?.takeIf { it in 1..MAX_READY } ?: return@mapNotNull null)
             }.toMap()
-        )
+            return ResidentStock(parts[0].toLongOrNull(), parts[1].toIntOrNull()?.coerceAtLeast(0) ?: 0, ready)
+        }
 
         private const val PREFS = "resident_gifts"
-        private const val KEY = "last_day"
+        private const val KEY = "stock"
 
-        /** Loads the saved days on this device. */
-        fun load(context: Context): DailyGifts =
+        /** Loads the saved stock on this device. */
+        fun load(context: Context): ResidentStock =
             decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
 
-        /** Saves [gifts] on this device. */
-        fun save(context: Context, gifts: DailyGifts) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, gifts.encode()).apply()
+        /** Saves [stock] on this device. */
+        fun save(context: Context, stock: ResidentStock) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, stock.encode()).apply()
+        }
+
+        /**
+         * Counts today as a day the app was opened, adding the day's gifts once.
+         * Called whenever the app comes to the front.
+         *
+         * @return The stock after the visit.
+         */
+        fun recordVisit(context: Context, today: Long = LocalDate.now().toEpochDay()): ResidentStock {
+            val before = load(context)
+            val after = before.visit(today)
+            if (after != before) save(context, after)
+            return after
         }
     }
 }

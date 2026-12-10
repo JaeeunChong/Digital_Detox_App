@@ -9,14 +9,12 @@ import kotlin.random.Random
  * @property boxes Unopened squirrel gift boxes, each holding the region number of the
  *   squirrel that gave it (the region decides how likely a rare item is).
  * @property items How many of each opened gift item the player has. No zero entries.
- * @property lastGiftDay Epoch day of the last squirrel box, or null if none yet.
  * @property placed Gifts put down on a land, by `"<land>/<place>"`: land 0 is the home land,
  *   n the land of region n; place is 0 until [PLACES]. A placed gift is not in [items].
  */
 data class GiftStorage(
     val boxes: List<Int> = emptyList(),
     val items: Map<GiftItem, Int> = emptyMap(),
-    val lastGiftDay: Long? = null,
     val placed: Map<String, GiftItem> = emptyMap()
 ) {
 
@@ -51,18 +49,16 @@ data class GiftStorage(
     }
 
     /**
-     * Puts a new squirrel gift box into storage if [SquirrelGift.isReady] allows it today.
+     * Puts [count] squirrel gift boxes into storage.
      *
-     * @param today Today's epoch day.
      * @param region Number of the region where the active squirrel lives, from 1.
-     * @return The storage with one more box, or null if the squirrel gave a box less than
-     *   [SquirrelGift.DAYS_BETWEEN] days ago.
-     * @throws IllegalArgumentException If [region] is less than 1.
+     * @param count Boxes the squirrel had ready (`ResidentStock.count`).
+     * @throws IllegalArgumentException If [region] is less than 1 or [count] is negative.
      */
-    fun receiveSquirrelBox(today: Long, region: Int): GiftStorage? {
+    fun withSquirrelBoxes(region: Int, count: Int): GiftStorage {
         require(region >= 1) { "region must be at least 1" }
-        if (!SquirrelGift.isReady(lastGiftDay, today)) return null
-        return copy(boxes = boxes + region, lastGiftDay = today)
+        require(count >= 0) { "count cannot be negative" }
+        return copy(boxes = boxes + List(count) { region })
     }
 
     /**
@@ -88,7 +84,8 @@ data class GiftStorage(
         val boxText = boxes.joinToString(",")
         val itemText = items.entries.joinToString(",") { "${it.key.name}:${it.value}" }
         val placedText = placed.entries.joinToString(",") { "${it.key}:${it.value.name}" }
-        return "$boxText|$itemText|${lastGiftDay ?: ""}|$placedText"
+        // The third part held the squirrel's last box day; it is kept empty so older saves still read.
+        return "$boxText|$itemText||$placedText"
     }
 
     companion object {
@@ -110,7 +107,6 @@ data class GiftStorage(
                 val n = count.toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
                 item to n
             }.toMap()
-            val lastGiftDay = parts.getOrNull(2)?.toLongOrNull()
             val placed = parts.getOrNull(3).orEmpty().split(",").mapNotNull { entry ->
                 val (key, name) = entry.split(":").takeIf { it.size == 2 } ?: return@mapNotNull null
                 val (land, place) = key.split("/").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: return@mapNotNull null
@@ -118,7 +114,7 @@ data class GiftStorage(
                 val item = GiftItem.entries.firstOrNull { it.name == name } ?: return@mapNotNull null
                 placeKey(land, place) to item
             }.toMap()
-            return GiftStorage(boxes, items, lastGiftDay, placed)
+            return GiftStorage(boxes, items, placed)
         }
 
         /** Places for gifts on each land. */

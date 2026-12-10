@@ -26,6 +26,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Box
 import androidx.annotation.DrawableRes
 import com.team.digitaldetox.feature.shop.GiftItem
 import com.team.digitaldetox.feature.shop.ShopCatalog
@@ -177,17 +185,19 @@ private fun SpotImages(images: List<SpotImage>) {
 }
 
 /**
- * Draws a bubble over each resident in [kinds] whose gift is ready, using the same spots as
- * [LandDecor]. The bubble floats just above the resident's head and bobs gently; tapping it
- * calls [onTap] with that resident.
+ * Draws a bubble over each resident in [ready] whose gifts are waiting, using the same spots as
+ * [LandDecor]. The bubble floats just above the resident's head and bobs gently; with two or
+ * more gifts it shows how many ("×2"). Tapping it calls [onTap] with that resident.
+ *
+ * @param ready Gifts waiting per resident (`ResidentStock.count`).
  */
 @Composable
 internal fun ResidentBubbles(
-    kinds: List<ResidentKind>,
+    ready: Map<ResidentKind, Int>,
     spotOf: (ShopItem) -> DecorSpot?,
     onTap: (ResidentKind) -> Unit
 ) {
-    if (kinds.isEmpty()) return
+    if (ready.isEmpty()) return
     val bob by rememberInfiniteTransition(label = "bubble").animateFloat(
         initialValue = 0f,
         targetValue = -6f,
@@ -197,7 +207,7 @@ internal fun ResidentBubbles(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val box = Size(maxWidth.value, maxHeight.value)
         val residents = ShopCatalog.itemsFor(ShopTab.Resident)
-        kinds.forEach { kind ->
+        ready.forEach { (kind, count) ->
             val item = residents.firstOrNull { it.id == kind.id } ?: return@forEach
             val spot = spotOf(item) ?: return@forEach
             key(kind) {
@@ -206,19 +216,34 @@ internal fun ResidentBubbles(
                 val residentHeight = spot.width * box.width * resident.height / resident.width
                 val size = BubbleWidth * box.width
                 val bottom = stretchPoint(spot.bottomCenter, box)
-                Image(
-                    bitmap = bubble,
-                    contentDescription = "${kind.label}의 선물 받기",
-                    modifier = Modifier
+                val label = if (count > 1) "${kind.label}의 선물 ${count}개 받기" else "${kind.label}의 선물 받기"
+                Box(
+                    Modifier
                         .offset(x = (bottom.x - size / 2).dp, y = (bottom.y - residentHeight - size - 2f + bob).dp)
                         .size(size.dp, (size * bubble.height / bubble.width).dp)
-                        .clickable(role = Role.Button) { onTap(kind) },
-                    filterQuality = FilterQuality.None
-                )
+                        .clickable(role = Role.Button, onClickLabel = label) { onTap(kind) }
+                ) {
+                    Image(bitmap = bubble, contentDescription = label, modifier = Modifier.fillMaxSize(),
+                        filterQuality = FilterQuality.None)
+                    if (count > 1) BubbleCount(count, Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp))
+                }
             }
         }
     }
 }
+
+/** Small "×n" tag on a bubble: white with a dark brown outline, like the village labels. */
+@Composable
+private fun BubbleCount(count: Int, modifier: Modifier) {
+    val style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+    Box(modifier) {
+        Text("×$count", style = style.copy(drawStyle = Stroke(width = 5f)), color = BubbleInk)
+        Text("×$count", style = style, color = Color.White)
+    }
+}
+
+/** The outline brown of the pixel art. */
+private val BubbleInk = Color(0xFF482D22)
 
 /** Bubble width as a fraction of the land picture's width. */
 private const val BubbleWidth = 0.12f

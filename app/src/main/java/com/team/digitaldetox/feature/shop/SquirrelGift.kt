@@ -24,23 +24,14 @@ enum class GiftItem(val label: String, val rarity: GiftRarity, @DrawableRes val 
 }
 
 /**
- * Rules for the squirrel's gift: one gift box every [DAYS_BETWEEN] days, and the box holds
- * one random [GiftItem]. A squirrel in a later region gives rare items more often.
+ * Rules for the squirrel's gift: one gift box every [DAYS_BETWEEN] days the app is opened
+ * (counted in `ResidentStock`), and the box holds one random [GiftItem]. A squirrel in a
+ * later region gives rare items more often.
  */
 object SquirrelGift {
 
-    /** Days between two gift boxes. */
+    /** Days the app is opened between two gift boxes. */
     const val DAYS_BETWEEN = 3
-
-    /**
-     * Returns whether a new gift box can be given today.
-     *
-     * @param lastGiftDay Epoch day of the last box, or null if none was ever given.
-     * @param today Today's epoch day (`LocalDate.now().toEpochDay()`).
-     * @return True on the first gift, or when at least [DAYS_BETWEEN] days have passed.
-     */
-    fun isReady(lastGiftDay: Long?, today: Long): Boolean =
-        lastGiftDay == null || today - lastGiftDay >= DAYS_BETWEEN
 
     /**
      * Returns the chance that a box from a squirrel in [region] holds a rare item:
