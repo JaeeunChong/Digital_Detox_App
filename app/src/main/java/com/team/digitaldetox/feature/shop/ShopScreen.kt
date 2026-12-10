@@ -78,7 +78,7 @@ fun ShopScreen(onBack: () -> Unit) {
     val store = remember(context) { VillageStore(context) }
     // The saved village, or the village a first launch starts with (as in WorldScreen).
     var village by remember(store) {
-        mutableStateOf(store.load() ?: VillageState(VillageProgress.Sample, VillageRegion.Start, characterPage = 0))
+        mutableStateOf(store.load() ?: VillageState(VillageProgress.Start, VillageRegion.Start, characterPage = 0))
     }
     val leaves = village.progress.leaves
     var ownership by remember { mutableStateOf(ShopOwnership.load(context)) }
