@@ -26,6 +26,19 @@ class VillageCodecTest {
     }
 
     @Test
+    fun chosenLook_roundTripsAfterASlash() {
+        val good = VillageRegion.newLand(1).copy(isUnlocked = true, stage = LandStage.GOOD).withLook(LandStage.NORMAL)!!
+        val state = VillageState(VillageProgress.Sample, listOf(VillageRegion.Home, good).withNextLand(), characterPage = 0)
+        assertEquals("2/1", VillageCodec.encodeLands(state.lands))
+        assertEquals(state, VillageCodec.decode(VillageCodec.encode(state)))
+    }
+
+    @Test
+    fun lookNotReachedYet_isIgnored() {
+        assertEquals(LandStage.NORMAL, VillageCodec.decodeLands("1/2")[1].shownStage)
+    }
+
+    @Test
     fun characterOnLockedLand_fallsBackToHome() {
         assertEquals(0, VillageCodec.decode("1;5;0;0;1;")!!.characterPage)
     }

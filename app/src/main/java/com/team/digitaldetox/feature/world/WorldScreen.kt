@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -294,6 +295,9 @@ fun WorldScreen(
                     onUpgrade = {
                         change(page) { it.upgrade(current) }
                             ?.let { notice = VillageNotice.upgraded(it, opensNext = lands.canOpenNext(current)) }
+                    },
+                    onLook = { look ->
+                        lands[page].withLook(look)?.let { land -> lands = lands.toMutableList().also { it[page] = land } }
                     }
                 )
             }
@@ -523,13 +527,14 @@ private fun LandPage(
     bridge: Bridge,
     onBridgeClick: () -> Unit,
     onUnlock: () -> Unit,
-    onUpgrade: () -> Unit
+    onUpgrade: () -> Unit,
+    onLook: (LandStage) -> Unit
 ) {
     Box(Modifier.fillMaxSize()) {
         if (isHome) {
             LandImage(HomeImage)
         } else {
-            Crossfade(targetState = land.stage, animationSpec = tween(StageFadeMillis), label = "landStage") {
+            Crossfade(targetState = land.shownStage, animationSpec = tween(StageFadeMillis), label = "landStage") {
                 LandImage(stageImage(it))
             }
         }
@@ -612,6 +617,7 @@ private fun LandPage(
                 land = land,
                 canUpgrade = land.canUpgrade(progress),
                 onUpgrade = onUpgrade,
+                onLook = onLook,
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = villageNavBarSpace() + 12.dp)
             )
         }
@@ -619,7 +625,7 @@ private fun LandPage(
         // only after a good land, so barren and normal lands never need one.
         val spot = when {
             isHome -> HomeBridge
-            land.stage == LandStage.GOOD -> GoodBridge
+            land.shownStage == LandStage.GOOD -> GoodBridge
             else -> null
         }
         if (spot != null) {
@@ -763,7 +769,13 @@ private fun LockPanel(
 
 /** Current stage of an opened land and the button to raise it one stage. */
 @Composable
-private fun StagePanel(land: VillageRegion, canUpgrade: Boolean, onUpgrade: () -> Unit, modifier: Modifier = Modifier) {
+private fun StagePanel(
+    land: VillageRegion,
+    canUpgrade: Boolean,
+    onUpgrade: () -> Unit,
+    onLook: (LandStage) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val cost = land.nextUpgrade
     val next = land.stage.next
     Column(
@@ -773,6 +785,8 @@ private fun StagePanel(land: VillageRegion, canUpgrade: Boolean, onUpgrade: () -
     ) {
         Text(land.stage.label, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Black)
         Text("주민 최대 ${land.residentSlots}명", color = Ink, fontSize = 14.sp)
+        // Once improved, the land can show the picture of any stage it has reached.
+        if (land.looks.size > 1) LookPicker(land, onLook)
         if (cost != null && next != null) {
             CostText(cost)
             DotButton("${next.label}으로 가꾸기", onClick = onUpgrade, enabled = canUpgrade)
@@ -781,6 +795,41 @@ private fun StagePanel(land: VillageRegion, canUpgrade: Boolean, onUpgrade: () -
 }
 
 /** "Lv. 5 + (leaf) 500", read aloud as one sentence. */
+/**
+ * Small pictures of every stage [land] has reached; tapping one shows that picture on the land.
+ * Only the picture changes: the stage, its residents and the next upgrade stay the same.
+ */
+@Composable
+private fun LookPicker(land: VillageRegion, onLook: (LandStage) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+        land.looks.forEach { look ->
+            val chosen = look == land.shownStage
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(role = Role.RadioButton, onClickLabel = "${look.label} 모습으로 바꾸기") { onLook(look) }
+                    .semantics { selected = chosen }
+                    .padding(2.dp)
+            ) {
+                Image(
+                    painter = painterResource(stageImage(look)),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(width = 44.dp, height = 44.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .border(if (chosen) 3.dp else 1.dp, if (chosen) LookChosen else Ink.copy(alpha = 0.3f), RoundedCornerShape(4.dp))
+                )
+                Text(look.label, color = Ink, fontSize = 11.sp, fontWeight = if (chosen) FontWeight.Black else FontWeight.Normal)
+            }
+        }
+    }
+}
+
+/** Frame of the picture the land shows now, in the green of the buttons. */
+private val LookChosen = Color(0xFF5E9E2F)
+
 @Composable
 private fun CostText(cost: Requirement) {
     Row(
