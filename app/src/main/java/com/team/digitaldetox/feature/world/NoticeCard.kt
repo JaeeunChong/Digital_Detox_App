@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
@@ -16,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
@@ -27,9 +29,10 @@ import androidx.compose.ui.unit.sp
 import com.team.digitaldetox.R
 
 /**
- * Card for a level-up, a land opening or a land upgrade: a cream panel with the notice lines.
- * A level-up has the "Level up" picture above the panel and the new level inside it; the other
- * two have their title on a green plate over the panel's top edge. A sprout sits on the corner.
+ * Card for a level-up, a land opening or upgrade, or a resident's gift: a cream panel with the
+ * notice lines. A level-up has the "Level up" picture above the panel and the new level inside
+ * it; the others have their title on a green plate over the panel's top edge, and a gift shows
+ * its picture above the lines. A sprout sits on the corner.
  */
 @Composable
 internal fun NoticeCard(notice: VillageNotice, modifier: Modifier = Modifier) {
@@ -65,11 +68,19 @@ internal fun NoticeCard(notice: VillageNotice, modifier: Modifier = Modifier) {
                 if (isLevelUp) {
                     Text(notice.title, color = CardInk, fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
                 }
+                notice.imageRes?.let {
+                    Image(
+                        bitmap = ImageBitmap.imageResource(it),
+                        contentDescription = null,
+                        modifier = Modifier.size(56.dp),
+                        filterQuality = FilterQuality.None
+                    )
+                }
                 notice.lines.forEach {
                     Text(it, color = CardInk, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 }
-                // The level-up card closes by itself, so only the others say how to close them.
-                if (!isLevelUp) {
+                // The level-up and gift cards close by themselves, so only the others say how to close them.
+                if (notice.kind == NoticeKind.Opened || notice.kind == NoticeKind.Upgraded) {
                     Text("눌러서 닫기", color = CardInk.copy(alpha = 0.5f), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 }
             }
