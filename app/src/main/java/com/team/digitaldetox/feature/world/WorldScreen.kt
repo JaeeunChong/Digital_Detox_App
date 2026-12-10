@@ -199,7 +199,8 @@ fun WorldScreen(
                 val n = List(count) { ResidentGifts.pickAmount(kind, region)!! }.sum()
                 val after = current.addAffinity(n)
                 val levelUp = if (after.level > current.level) VillageNotice.levelUp(current.level, after, lands) else null
-                notice = VillageNotice(levelUp?.title ?: "${kind.label}가 선물을 줬어요", listOf("경험치 +$n") + levelUp?.lines.orEmpty())
+                notice = levelUp?.copy(lines = listOf("경험치 +$n") + levelUp.lines)
+                    ?: VillageNotice("${kind.label}가 선물을 줬어요", listOf("경험치 +$n"))
                 current = after
             }
             ResidentKind.Squirrel -> {
@@ -224,10 +225,16 @@ fun WorldScreen(
         if (after.level > current.level) notice = VillageNotice.levelUp(current.level, after, lands)
         current = after
     }
-    // Each notice stays for a moment, then hides by itself.
+    // A plain notice and the level-up card hide by themselves after a moment (the card a little
+    // later, as it has more to read). The opening and upgrade cards stay until tapped.
     LaunchedEffect(notice) {
-        if (notice != null) {
-            delay(NoticeMillis)
+        val millis = when (notice?.kind) {
+            NoticeKind.Plain -> NoticeMillis
+            NoticeKind.LevelUp -> LevelUpMillis
+            else -> null
+        }
+        if (millis != null) {
+            delay(millis)
             notice = null
         }
     }
@@ -313,8 +320,8 @@ fun WorldScreen(
                     .navigationBarsPadding()
                     .padding(start = NavBarSide, end = NavBarSide, bottom = NavBarBottom)
             )
-            // Covers the whole screen, but has no click handler, so swipes and taps pass through.
-            NoticeOverlay(notice)
+            // A plain notice lets swipes and taps pass through; a card catches taps and closes.
+            NoticeOverlay(notice, onDismiss = { notice = null })
         }
 
         if (showShop) {
@@ -419,11 +426,12 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 /**
- * Dims the whole screen and shows [notice] in the middle in large white text. Keeps the last
- * notice while it fades out, and reads it aloud once.
+ * Dims the whole screen and shows [notice] in the middle: a plain notice in large white text, a
+ * level-up, opening or upgrade as a [NoticeCard]. Tapping a card calls [onDismiss]. Keeps the
+ * last notice while it fades out, and reads it aloud once.
  */
 @Composable
-private fun NoticeOverlay(notice: VillageNotice?) {
+private fun NoticeOverlay(notice: VillageNotice?, onDismiss: () -> Unit) {
     // Plain holder, not state: it only remembers the text for the fade-out after notice becomes null.
     val last = remember { arrayOfNulls<VillageNotice>(1) }
     if (notice != null) last[0] = notice
@@ -434,7 +442,28 @@ private fun NoticeOverlay(notice: VillageNotice?) {
         exit = fadeOut(tween(400))
     ) {
         val current = last[0] ?: return@AnimatedVisibility
-        Box(Modifier.fillMaxSize().background(NoticeDim), contentAlignment = Alignment.Center) {
+        val isCard = current.kind != NoticeKind.Plain
+        val dim = Modifier.fillMaxSize().background(NoticeDim)
+        val tapSource = remember { MutableInteractionSource() }
+        Box(
+            modifier = if (!isCard) dim else dim.clickable(
+                interactionSource = tapSource,
+                indication = null,
+                onClickLabel = "닫기",
+                onClick = onDismiss
+            ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isCard) {
+                NoticeCard(
+                    current,
+                    Modifier
+                        .padding(horizontal = 32.dp)
+                        .animateEnterExit(enter = scaleIn(initialScale = 0.7f, animationSpec = tween(350)))
+                        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                )
+                return@Box
+            }
             Column(
                 modifier = Modifier
                     .padding(horizontal = 32.dp)
@@ -770,8 +799,11 @@ private val LandsSaver = Saver<List<VillageRegion>, String>(
     restore = { VillageCodec.decodeLands(it) }
 )
 
-/** Time a level-up or upgrade notice stays on screen, in milliseconds. */
+/** Time a plain notice stays on screen, in milliseconds. */
 private const val NoticeMillis = 2_200L
+
+/** Time the level-up card stays on screen, in milliseconds. Tapping it closes it sooner. */
+private const val LevelUpMillis = 3_000L
 
 /**
  * Village character that bobs in place forever: the body squashes down and stretches back
