@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -104,8 +103,6 @@ import androidx.compose.runtime.DisposableEffect
 
 // Same palette as the onboarding paper panels.
 private val Ink = Color(0xFF552B12)
-private val DarkEdge = Color(0xFF69370F)
-private val Paper = Color(0xFFFDEBD2)
 private val BarTrack = Color(0xFFF5D9B8)
 private val Green = Color(0xFF73C33B)
 
@@ -719,7 +716,7 @@ private fun LockPanel(
         )
         Text(land.name, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black)
         CostText(cost)
-        Button(onClick = onUnlock, enabled = canUnlock) { Text("땅 열기") }
+        DotButton("땅 열기", onClick = onUnlock, enabled = canUnlock)
         when {
             !isNextToOpen -> Text("앞의 땅을 먼저 열어야 해요", color = Ink, fontSize = 13.sp)
             !previousFinished -> Text("앞 땅을 좋은 땅까지 가꾸면 열 수 있어요", color = Ink, fontSize = 13.sp)
@@ -742,7 +739,7 @@ private fun StagePanel(land: VillageRegion, canUpgrade: Boolean, onUpgrade: () -
         Text("주민 최대 ${land.residentSlots}명", color = Ink, fontSize = 14.sp)
         if (cost != null && next != null) {
             CostText(cost)
-            Button(onClick = onUpgrade, enabled = canUpgrade) { Text("${next.label}으로 가꾸기") }
+            DotButton("${next.label}으로 가꾸기", onClick = onUpgrade, enabled = canUpgrade)
         }
     }
 }
@@ -763,12 +760,11 @@ private fun CostText(cost: Requirement) {
     }
 }
 
-/** Paper card look shared by the panels on a land. */
+/** Pixel-art paper panel shared by the panels on a land. */
+@Composable
 private fun Modifier.paperPanel(): Modifier = this
-    .clip(RoundedCornerShape(20.dp))
-    .background(Paper)
-    .border(2.5.dp, DarkEdge, RoundedCornerShape(20.dp))
-    .padding(horizontal = 24.dp, vertical = 16.dp)
+    .dotPanel()
+    .padding(horizontal = 24.dp, vertical = 18.dp)
 
 /**
  * Where the bridge goes on a land picture: its top-left and bottom-right corners, as fractions
@@ -858,10 +854,8 @@ private fun LeafCounter(leaves: Int) {
     val text = formatLeaves(leaves)
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(Paper)
-            .border(2.5.dp, DarkEdge, RoundedCornerShape(50))
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .dotPanel(corner = 14.dp)
+            .padding(horizontal = 16.dp, vertical = 7.dp)
             // Read as one phrase; the icon and number inside are not read again.
             .clearAndSetSemantics { contentDescription = "나뭇잎 $text 개" },
         verticalAlignment = Alignment.CenterVertically,
@@ -885,10 +879,8 @@ private fun LevelCard(progress: VillageProgress, nickname: String, characterBitm
         modifier = modifier
             .widthIn(max = 260.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Paper)
-            .border(2.5.dp, DarkEdge, RoundedCornerShape(20.dp))
-            .padding(12.dp),
+            .dotPanel()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
