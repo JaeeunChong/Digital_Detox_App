@@ -17,6 +17,8 @@ import kotlin.random.Random
  * @property id Resident item id in the shop (e.g. `resident_bird`).
  * @property label Name used in the notice.
  * @property bubbleRes Pixel-art bubble shown over the resident while its gift is ready.
+ * @property iconRes The same picture without the bubble's tail, a rounded square, shown on the
+ *   card when the gift is taken.
  * @property giftLabel What it gives, for the button in its talk window ("나뭇잎 받기").
  * @property talks What it says when it gives the gift; one is picked at random each time.
  */
@@ -24,12 +26,13 @@ enum class ResidentKind(
     val id: String,
     val label: String,
     @DrawableRes val bubbleRes: Int,
+    @DrawableRes val iconRes: Int,
     val giftLabel: String,
     val talks: List<String>
 ) {
     /** Gives leaves on every day the app is opened. */
     Bird(
-        "resident_bird", "새", R.drawable.world_bubble_leaf, "나뭇잎",
+        "resident_bird", "새", R.drawable.world_bubble_leaf, R.drawable.world_gift_icon_leaf, "나뭇잎",
         listOf(
             "짹짹! 네 몫으로 나뭇잎을 모아 왔어. 부리에서 떨어지기 전에 받아 줘!",
             "짹! 반짝이는 나뭇잎을 발견했어. 제일 예쁜 건 네 거야!",
@@ -39,7 +42,7 @@ enum class ResidentKind(
 
     /** Gives exp (affinity, which raises the village level) on every day the app is opened. */
     Rabbit(
-        "resident_rabbit", "토끼", R.drawable.world_bubble_exp, "경험치",
+        "resident_rabbit", "토끼", R.drawable.world_bubble_exp, R.drawable.world_gift_icon_exp, "경험치",
         listOf(
             "깡충! 한 뼘 더 자랄 수 있게 경험치를 가져왔어!",
             "오늘도 한 걸음 나아갔네! 다음 레벨에 가까워지도록 경험치를 줄게.",
@@ -49,7 +52,7 @@ enum class ResidentKind(
 
     /** Gives a gift box for the shop's storage every [SquirrelGift.DAYS_BETWEEN] days the app is opened. */
     Squirrel(
-        "resident_squirrel", "다람쥐", R.drawable.world_bubble_gift, "선물 상자",
+        "resident_squirrel", "다람쥐", R.drawable.world_bubble_gift, R.drawable.world_gift_icon_gift, "선물 상자",
         listOf(
             "짜잔! 도토리 상자를 보관함에 넣어 뒀어. 열면 뭐가 나올까?",
             "네 몫으로 챙겨 둔 도토리 상자야! 보관함에 넣어 뒀으니까 열어 봐.",

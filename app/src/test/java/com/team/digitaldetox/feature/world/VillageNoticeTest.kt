@@ -90,10 +90,10 @@ class VillageNoticeTest {
     }
 
     @Test
-    fun gift_isACardWithTheResidentsBubble() {
+    fun gift_isACardWithTheGiftsIcon() {
         val notice = VillageNotice.gift(ResidentKind.Bird, "새가 선물을 줬어요", listOf("나뭇잎 +20"))
         assertEquals(NoticeKind.Gift, notice.kind)
-        assertEquals(ResidentKind.Bird.bubbleRes, notice.imageRes)
+        assertEquals(ResidentKind.Bird.iconRes, notice.imageRes)
         assertEquals(listOf("나뭇잎 +20"), notice.lines)
     }
 }

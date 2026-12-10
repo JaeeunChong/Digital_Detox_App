@@ -32,7 +32,7 @@ import com.team.digitaldetox.R
  * Card for a level-up, a land opening or upgrade, or a resident's gift: a cream panel with the
  * notice lines. A level-up has the "Level up" picture above the panel and the new level inside
  * it; the others have their title on a green plate over the panel's top edge, and a gift shows
- * its bubble picture above the lines. A sprout sits on the corner.
+ * its picture above the lines. A sprout sits on the corner.
  */
 @Composable
 internal fun NoticeCard(notice: VillageNotice, modifier: Modifier = Modifier) {

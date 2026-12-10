@@ -16,7 +16,7 @@ enum class NoticeKind { Plain, LevelUp, Opened, Upgraded, Gift }
  * @property lines What the event gave the user, one per line. May be empty.
  * @property kind Which card shows it. A plain notice, the level-up card and a gift card hide by
  *   themselves; the opening and upgrade cards stay until tapped.
- * @property imageRes Picture shown on the card above the lines, e.g. the gift's bubble.
+ * @property imageRes Picture shown on the card above the lines, e.g. the gift's icon.
  */
 data class VillageNotice(
     val title: String,
@@ -28,10 +28,10 @@ data class VillageNotice(
     companion object {
         /**
          * Card for a gift from [resident]: [title] (e.g. "새가 선물을 줬어요") on the plate, the
-         * resident's gift bubble, and [lines] saying what it gave.
+         * gift's picture ([ResidentKind.iconRes]), and [lines] saying what it gave.
          */
         fun gift(resident: ResidentKind, title: String, lines: List<String>): VillageNotice =
-            VillageNotice(title, lines, NoticeKind.Gift, resident.bubbleRes)
+            VillageNotice(title, lines, NoticeKind.Gift, resident.iconRes)
 
         /** Lines shown when the bridge to the next land has just appeared. */
         val NextLandLines = listOf("다음 땅을 열 수 있어요!", "다리를 눌러 보세요")
