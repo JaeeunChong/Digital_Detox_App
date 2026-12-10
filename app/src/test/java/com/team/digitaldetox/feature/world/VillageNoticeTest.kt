@@ -88,4 +88,12 @@ class VillageNoticeTest {
         assertEquals("레벨 14가 되었습니다!", VillageNotice.levelReached(14))
         assertEquals("레벨 21이 되었습니다!", VillageNotice.levelReached(21))
     }
+
+    @Test
+    fun gift_isACardWithTheResidentsBubble() {
+        val notice = VillageNotice.gift(ResidentKind.Bird, "새가 선물을 줬어요", listOf("나뭇잎 +20"))
+        assertEquals(NoticeKind.Gift, notice.kind)
+        assertEquals(ResidentKind.Bird.bubbleRes, notice.imageRes)
+        assertEquals(listOf("나뭇잎 +20"), notice.lines)
+    }
 }
