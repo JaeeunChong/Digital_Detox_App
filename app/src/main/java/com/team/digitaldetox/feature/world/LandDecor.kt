@@ -104,11 +104,26 @@ internal fun homeResidents(): List<ShopItem> = ShopCatalog.itemsFor(ShopTab.Resi
 /**
  * Draws [items] at the spots [spotOf] gives over a land picture that fills the page: by default
  * bought items (from `ShopOwnership.shownIn`) on a new land, or [homeResidentSpot] on the home
- * land. Lower items are drawn later, so they stand in front of higher ones.
+ * land. The squirrel [gifts] put down on the land are drawn with them at their gift places
+ * ([giftSpot]). Lower pictures are drawn later, so they stand in front of higher ones: a gift
+ * in front of a house's base shows in front of the house.
+ *
+ * @param gifts Gift by place, from `GiftStorage.placedOn`.
+ * @param isHome Whether this is the home land, which has its own gift places.
  */
 @Composable
-internal fun LandDecor(items: List<ShopItem>, spotOf: (ShopItem) -> DecorSpot? = ::decorSpot) {
-    SpotImages(items.mapNotNull { item -> spotOf(item)?.let { SpotImage(item.id, item.imageRes, it, item.name) } })
+internal fun LandDecor(
+    items: List<ShopItem>,
+    spotOf: (ShopItem) -> DecorSpot? = ::decorSpot,
+    gifts: Map<Int, GiftItem> = emptyMap(),
+    isHome: Boolean = false
+) {
+    SpotImages(
+        items.mapNotNull { item -> spotOf(item)?.let { SpotImage(item.id, item.imageRes, it, item.name) } } +
+            gifts.mapNotNull { (place, gift) ->
+                giftSpot(place, isHome)?.let { SpotImage("gift$place", gift.imageRes, it, gift.label) }
+            }
+    )
 }
 
 /**
@@ -126,19 +141,6 @@ internal fun rememberIdleBeat(): State<Float> =
 
 /** Time to squash once (the same time again to stretch back), in milliseconds. */
 internal const val IdleHalfMillis = 550
-
-/**
- * Draws the squirrel gifts put down on a land, at its gift places ([giftSpot]).
- *
- * @param gifts Gift by place, from `GiftStorage.placedOn`.
- * @param isHome Whether this is the home land, which has its own places.
- */
-@Composable
-internal fun PlacedGifts(gifts: Map<Int, GiftItem>, isHome: Boolean) {
-    SpotImages(gifts.mapNotNull { (place, gift) ->
-        giftSpot(place, isHome)?.let { SpotImage("gift$place", gift.imageRes, it, gift.label) }
-    })
-}
 
 /** One picture standing still on a land at [spot]. */
 private class SpotImage(

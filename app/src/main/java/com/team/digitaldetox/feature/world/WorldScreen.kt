@@ -494,13 +494,13 @@ private fun LandPage(
                 LandImage(stageImage(it))
             }
         }
-        // Squirrel gifts lie on the grass, behind everything that stands.
-        if (land.isUnlocked) PlacedGifts(placedGifts, isHome)
-        // The residents stand on the home land, and bought items on an open land, behind the character.
+        // The residents stand on the home land, and bought items on an open land, behind the
+        // character; squirrel gifts put down there are drawn with them, the lower ones in front.
+        val gifts = if (land.isUnlocked) placedGifts else emptyMap()
         if (isHome) {
-            LandDecor(decor, spotOf = { homeResidentSpot(it.id) })
+            LandDecor(decor, spotOf = { homeResidentSpot(it.id) }, gifts = gifts, isHome = true)
         } else if (land.isUnlocked) {
-            LandDecor(decor)
+            LandDecor(decor, gifts = gifts)
         }
         // The home land keeps the character in the middle; other lands use CharacterSpot, which is
         // placed together with the bought items.
