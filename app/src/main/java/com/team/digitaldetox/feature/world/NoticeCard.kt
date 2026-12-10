@@ -15,17 +15,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.team.digitaldetox.R
@@ -56,7 +52,7 @@ internal fun NoticeCard(notice: VillageNotice, modifier: Modifier = Modifier) {
                     // Room for the title plate, which hangs over the panel's top edge.
                     .padding(top = if (isLevelUp) 0.dp else TitleHeight / 2)
                     .fillMaxWidth()
-                    .drawBehind { drawNineSlice(panel, PanelSourceInset, PanelInset.toPx()) }
+                    .slicedBackground(panel, PanelSlices)
                     .padding(
                         start = 24.dp,
                         end = 24.dp,
@@ -83,7 +79,7 @@ internal fun NoticeCard(notice: VillageNotice, modifier: Modifier = Modifier) {
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .height(TitleHeight)
-                        .drawBehind { drawThreeSlice(plate, TitleSourceCap, TitleCap.toPx()) }
+                        .slicedBackground(plate, PlateSlices)
                         .padding(horizontal = 30.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -103,62 +99,17 @@ internal fun NoticeCard(notice: VillageNotice, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * Draws [image] over the whole area, keeping its corners ([sourceInset] pixels of the image,
- * drawn [inset] pixels wide) and stretching only its edges and middle, so the rounded border
- * keeps its shape at any size.
- */
-private fun DrawScope.drawNineSlice(image: ImageBitmap, sourceInset: Int, inset: Float) {
-    val sx = intArrayOf(0, sourceInset, image.width - sourceInset, image.width)
-    val sy = intArrayOf(0, sourceInset, image.height - sourceInset, image.height)
-    val dx = floatArrayOf(0f, inset, size.width - inset, size.width)
-    val dy = floatArrayOf(0f, inset, size.height - inset, size.height)
-    for (row in 0..2) for (col in 0..2) {
-        drawPart(image, sx[col], sy[row], sx[col + 1], sy[row + 1], dx[col], dy[row], dx[col + 1], dy[row + 1])
-    }
-}
-
-/** Like [drawNineSlice], but only in width: the two end caps keep their shape, the middle stretches. */
-private fun DrawScope.drawThreeSlice(image: ImageBitmap, sourceCap: Int, cap: Float) {
-    val sx = intArrayOf(0, sourceCap, image.width - sourceCap, image.width)
-    val dx = floatArrayOf(0f, cap, size.width - cap, size.width)
-    for (col in 0..2) drawPart(image, sx[col], 0, sx[col + 1], image.height, dx[col], 0f, dx[col + 1], size.height)
-}
-
-/** Draws the image part from (sx0, sy0) to (sx1, sy1) into the area from (dx0, dy0) to (dx1, dy1). */
-private fun DrawScope.drawPart(
-    image: ImageBitmap,
-    sx0: Int, sy0: Int, sx1: Int, sy1: Int,
-    dx0: Float, dy0: Float, dx1: Float, dy1: Float
-) {
-    // Whole pixels, rounded the same way on both sides, so the parts meet without gaps.
-    val left = Math.round(dx0)
-    val top = Math.round(dy0)
-    val w = Math.round(dx1) - left
-    val h = Math.round(dy1) - top
-    if (w <= 0 || h <= 0) return
-    drawImage(
-        image = image,
-        srcOffset = IntOffset(sx0, sy0),
-        srcSize = IntSize(sx1 - sx0, sy1 - sy0),
-        dstOffset = IntOffset(left, top),
-        dstSize = IntSize(w, h)
-    )
-}
-
 /** Dark brown of the pictures' outlines, used for the card text. */
-private val CardInk = Color(0xFF4B260E)
+internal val CardInk = Color(0xFF4B260E)
 
 private val CardMaxWidth: Dp = 320.dp
-private val TitleHeight: Dp = 44.dp
+internal val TitleHeight: Dp = 44.dp
 
-/** Corner of world_notice_panel in image pixels, and how wide it is drawn. */
-private const val PanelSourceInset = 100
-private val PanelInset: Dp = 26.dp
+/** world_notice_panel (785 × 524): corners of 100 pixels, drawn 26 dp wide. */
+internal val PanelSlices = Slices.nine(785, 524, inset = 100, scale = 0.26.dp)
 
-/** End cap of world_notice_title in image pixels, and how wide it is drawn. */
-private const val TitleSourceCap = 70
-private val TitleCap: Dp = 16.dp
+/** world_notice_title (968 × 190): end caps of 70 pixels, drawn 16 dp wide on the 44 dp plate. */
+internal val PlateSlices = Slices.three(968, 190, cap = 70, scale = (16.0 / 70).dp)
 
 /** Width ÷ height of world_notice_levelup and world_notice_sprout. */
 private const val LevelUpRatio = 960f / 255f
