@@ -26,15 +26,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.Alignment
-import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Box
 import androidx.annotation.DrawableRes
+import com.team.digitaldetox.R
 import com.team.digitaldetox.feature.shop.GiftItem
 import com.team.digitaldetox.feature.shop.ShopCatalog
 import com.team.digitaldetox.feature.shop.ShopItem
@@ -187,7 +181,8 @@ private fun SpotImages(images: List<SpotImage>) {
 /**
  * Draws a bubble over each resident in [ready] whose gifts are waiting, using the same spots as
  * [LandDecor]. The bubble floats just above the resident's head and bobs gently; with two or
- * more gifts it shows how many ("×2"). Tapping it calls [onTap] with that resident.
+ * more gifts a red number badge sits on its top right corner. Tapping it calls [onTap] with
+ * that resident.
  *
  * @param ready Gifts waiting per resident (`ResidentStock.count`).
  */
@@ -225,25 +220,32 @@ internal fun ResidentBubbles(
                 ) {
                     Image(bitmap = bubble, contentDescription = label, modifier = Modifier.fillMaxSize(),
                         filterQuality = FilterQuality.None)
-                    if (count > 1) BubbleCount(count, Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp))
+                    countBadge(count)?.let { badge ->
+                        // On the bubble's 16-cell grid: 9 cells wide, from cell 12 across and 4 cells above.
+                        val cell = size / BubbleCells
+                        Image(
+                            bitmap = ImageBitmap.imageResource(badge),
+                            contentDescription = null,
+                            modifier = Modifier.offset(x = (cell * 12).dp, y = (cell * -4).dp).size((cell * 9).dp),
+                            filterQuality = FilterQuality.None
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/** Small "×n" tag on a bubble: white with a dark brown outline, like the village labels. */
-@Composable
-private fun BubbleCount(count: Int, modifier: Modifier) {
-    val style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-    Box(modifier) {
-        Text("×$count", style = style.copy(drawStyle = Stroke(width = 5f)), color = BubbleInk)
-        Text("×$count", style = style, color = Color.White)
-    }
+/** Returns the number badge for [count] gifts, or null when there is only one. */
+@DrawableRes
+private fun countBadge(count: Int): Int? = when {
+    count <= 1 -> null
+    count == 2 -> R.drawable.world_badge_count_2
+    else -> R.drawable.world_badge_count_3
 }
 
-/** The outline brown of the pixel art. */
-private val BubbleInk = Color(0xFF482D22)
+/** Width of the bubble picture in pixel-art cells. */
+private const val BubbleCells = 16f
 
 /** Bubble width as a fraction of the land picture's width. */
 private const val BubbleWidth = 0.12f
