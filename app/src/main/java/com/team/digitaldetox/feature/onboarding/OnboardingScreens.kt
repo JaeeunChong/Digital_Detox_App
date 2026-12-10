@@ -804,6 +804,18 @@ fun AllowedAppsScreen(onNext: () -> Unit) {
     }
 }
 
+/** Most characters a nickname may have; the counter under the field shows it. */
+internal const val MaxNicknameLength = 10
+
+/**
+ * Cuts [text] to [MaxNicknameLength] characters, counted the same way as the counter (code
+ * points, so an emoji is not split in half). Shorter text is returned as it is.
+ */
+internal fun limitNickname(text: String): String {
+    val count = text.codePointCount(0, text.length)
+    return if (count <= MaxNicknameLength) text else text.substring(0, text.offsetByCodePoints(0, MaxNicknameLength))
+}
+
 @Composable
 fun CharacterSelectScreen(
     onFinish: (String, String) -> Unit
@@ -908,7 +920,7 @@ fun CharacterSelectScreen(
                         BasicTextField(
                             value = nickname,
                             onValueChange = {
-                                nickname = it
+                                nickname = limitNickname(it)
                             },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(
@@ -941,7 +953,7 @@ fun CharacterSelectScreen(
                 Spacer(Modifier.height(6.dp))
 
                 Text(
-                    "$visibleCount / 10",
+                    "$visibleCount / $MaxNicknameLength",
                     color = Color(0xFFAA8A72),
                     fontSize = 15.sp,
                     modifier = Modifier.align(Alignment.End)
