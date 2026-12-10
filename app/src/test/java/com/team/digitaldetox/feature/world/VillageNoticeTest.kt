@@ -66,7 +66,7 @@ class VillageNoticeTest {
     fun upgraded_saysNewStageAndResidentLimit() {
         val normal = lands[1].copy(isUnlocked = true, stage = LandStage.NORMAL)
         assertEquals(
-            VillageNotice("땅 강화 완료!", listOf("새 땅 1 → 일반 땅", "주민 수 증가! 최대 2명"), NoticeKind.Upgraded),
+            VillageNotice("땅 강화 완료!", listOf("새 땅 1 → 들판", "주민 수 증가! 최대 2명"), NoticeKind.Upgraded),
             VillageNotice.upgraded(normal)
         )
         val good = normal.copy(stage = LandStage.GOOD)
