@@ -9,7 +9,8 @@ enum class NoticeKind { Plain, LevelUp, Opened, Upgraded }
  * @property title First line, e.g. "새 땅이 열렸습니다". For [NoticeKind.LevelUp] it is the new
  *   level in a sentence, e.g. "레벨 6이 되었습니다!", shown under the "Level up" picture.
  * @property lines What the event gave the user, one per line. May be empty.
- * @property kind Which card shows it. A plain notice hides by itself; a card stays until tapped.
+ * @property kind Which card shows it. A plain notice and the level-up card hide by themselves;
+ *   the opening and upgrade cards stay until tapped.
  */
 data class VillageNotice(
     val title: String,

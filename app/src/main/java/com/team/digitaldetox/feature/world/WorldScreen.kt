@@ -225,10 +225,16 @@ fun WorldScreen(
         if (after.level > current.level) notice = VillageNotice.levelUp(current.level, after, lands)
         current = after
     }
-    // A plain notice stays for a moment, then hides by itself. A card stays until it is tapped.
+    // A plain notice and the level-up card hide by themselves after a moment (the card a little
+    // later, as it has more to read). The opening and upgrade cards stay until tapped.
     LaunchedEffect(notice) {
-        if (notice?.kind == NoticeKind.Plain) {
-            delay(NoticeMillis)
+        val millis = when (notice?.kind) {
+            NoticeKind.Plain -> NoticeMillis
+            NoticeKind.LevelUp -> LevelUpMillis
+            else -> null
+        }
+        if (millis != null) {
+            delay(millis)
             notice = null
         }
     }
@@ -793,8 +799,11 @@ private val LandsSaver = Saver<List<VillageRegion>, String>(
     restore = { VillageCodec.decodeLands(it) }
 )
 
-/** Time a level-up or upgrade notice stays on screen, in milliseconds. */
+/** Time a plain notice stays on screen, in milliseconds. */
 private const val NoticeMillis = 2_200L
+
+/** Time the level-up card stays on screen, in milliseconds. Tapping it closes it sooner. */
+private const val LevelUpMillis = 3_000L
 
 /**
  * Village character that bobs in place forever: the body squashes down and stretches back

@@ -72,7 +72,10 @@ internal fun NoticeCard(notice: VillageNotice, modifier: Modifier = Modifier) {
                 notice.lines.forEach {
                     Text(it, color = CardInk, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 }
-                Text("눌러서 닫기", color = CardInk.copy(alpha = 0.5f), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                // The level-up card closes by itself, so only the others say how to close them.
+                if (!isLevelUp) {
+                    Text("눌러서 닫기", color = CardInk.copy(alpha = 0.5f), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                }
             }
             if (!isLevelUp) {
                 val plate = ImageBitmap.imageResource(R.drawable.world_notice_title)
