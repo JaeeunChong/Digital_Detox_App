@@ -15,7 +15,8 @@ class VillageNoticeTest {
     fun levelUp_toLevel5_withEnoughLeaves_pointsToBridgeWithoutName() {
         // Land 1 comes after the home land, which is already good.
         val notice = VillageNotice.levelUp(oldLevel = 4, after = at(5, 500), lands = lands)
-        assertEquals("레벨 업! Lv. 5", notice.title)
+        assertEquals("Lv. 5", notice.title)
+        assertEquals(NoticeKind.LevelUp, notice.kind)
         assertEquals(canOpen, notice.lines)
     }
 
@@ -58,14 +59,14 @@ class VillageNoticeTest {
     @Test
     fun opened_saysOneResidentCanLiveThere() {
         val opened = lands[1].copy(isUnlocked = true)
-        assertEquals(VillageNotice("새 땅이 열렸습니다", listOf("주민 1명 배치 가능!")), VillageNotice.opened(opened))
+        assertEquals(VillageNotice("새 땅이 열렸습니다", listOf("주민 1명 배치 가능!"), NoticeKind.Opened), VillageNotice.opened(opened))
     }
 
     @Test
     fun upgraded_saysNewStageAndResidentLimit() {
         val normal = lands[1].copy(isUnlocked = true, stage = LandStage.NORMAL)
         assertEquals(
-            VillageNotice("땅 강화 완료!", listOf("새 땅 1 → 일반 땅", "주민 수 증가! 최대 2명")),
+            VillageNotice("땅 강화 완료!", listOf("새 땅 1 → 일반 땅", "주민 수 증가! 최대 2명"), NoticeKind.Upgraded),
             VillageNotice.upgraded(normal)
         )
         val good = normal.copy(stage = LandStage.GOOD)
