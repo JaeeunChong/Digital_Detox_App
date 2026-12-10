@@ -1,7 +1,6 @@
 package com.team.digitaldetox.feature.world
 
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -27,18 +26,20 @@ internal fun nextCharacterTalk(previous: String?, random: Random = Random): Stri
 /** How long the character's line stays over its head. */
 internal const val CharacterTalkMillis = 3_000L
 
-/** The character's [line] on the pixel panel, drawn over its head. */
+/**
+ * The character's [line] on the pixel panel, drawn over its head. The panel is as wide as the line,
+ * so every line fits on one row on a phone; a very narrow screen wraps it at a space.
+ */
 @Composable
 internal fun CharacterSpeech(line: String, modifier: Modifier = Modifier) {
     Text(
-        text = line,
+        text = keepWords(line),
         color = CardInk,
         fontSize = 14.sp,
         fontWeight = FontWeight.Bold,
         lineHeight = 19.sp,
         textAlign = TextAlign.Center,
         modifier = modifier
-            .widthIn(max = 220.dp)
             .dotPanel(corner = 14.dp)
             .padding(horizontal = 16.dp, vertical = 10.dp)
     )

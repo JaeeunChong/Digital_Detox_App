@@ -482,9 +482,9 @@ private fun NoticeOverlay(notice: VillageNotice?, onDismiss: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(current.title, color = NoticeTitle, fontSize = 32.sp, fontWeight = FontWeight.Black, style = NoticeShadow)
+                Text(keepWords(current.title), color = NoticeTitle, fontSize = 32.sp, fontWeight = FontWeight.Black, style = NoticeShadow)
                 current.lines.forEach {
-                    Text(it, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, style = NoticeShadow)
+                    Text(keepWords(it), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, style = NoticeShadow)
                 }
             }
         }
@@ -587,7 +587,7 @@ private fun LandPage(
                 enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.8f, animationSpec = tween(200)),
                 exit = fadeOut(tween(200))
             ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentAlignment = Alignment.BottomCenter) {
                     // Keep the last line while fading out.
                     var shown by remember { mutableStateOf("") }
                     talk?.let { shown = it }
