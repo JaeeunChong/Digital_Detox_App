@@ -9,8 +9,11 @@ package com.team.digitaldetox.feature.world
  */
 enum class LandStage(val label: String, val residentSlots: Int) {
     BARREN("황폐한 땅", 1),
-    NORMAL("일반 땅", 2),
-    GOOD("좋은 땅", 3);
+    NORMAL("들판", 2),
+    GOOD("꽃밭", 3);
+
+    /** The stage before this one; the first stage has none and gives itself. */
+    fun previous(): LandStage = entries[(ordinal - 1).coerceAtLeast(0)]
 
     /** The next stage, or null if this is already the best one. */
     val next: LandStage?

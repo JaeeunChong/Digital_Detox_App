@@ -755,7 +755,7 @@ private fun LockPanel(
         DotButton("땅 열기", onClick = onUnlock, enabled = canUnlock)
         when {
             !isNextToOpen -> Text("앞의 땅을 먼저 열어야 해요", color = Ink, fontSize = 13.sp)
-            !previousFinished -> Text("앞 땅을 좋은 땅까지 가꾸면 열 수 있어요", color = Ink, fontSize = 13.sp)
+            !previousFinished -> Text("앞 땅을 꽃밭까지 가꾸면 열 수 있어요", color = Ink, fontSize = 13.sp)
             !canUnlock -> Text("조건을 채우면 열 수 있어요", color = Ink, fontSize = 13.sp)
         }
     }
