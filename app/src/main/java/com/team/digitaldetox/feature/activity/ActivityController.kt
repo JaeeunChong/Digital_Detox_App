@@ -191,15 +191,37 @@ class ActivityController(
     }
 
     fun addCustomMission(title: String, category: ActivityCategory, targetMinutes: Int): ActivityUiState {
-        if (title.isBlank()) return state(notice = "미션 이름을 입력해 주세요.")
-        if (title.trim().length > MAX_TITLE_LENGTH) {
-            return state(notice = "미션 이름은 ${MAX_TITLE_LENGTH}자 이하로 입력해 주세요.")
-        }
-        if (targetMinutes !in policy.customMinMinutes..policy.customMaxMinutes) {
-            return state(notice = "목표 시간은 ${policy.customMinMinutes}~${policy.customMaxMinutes}분 사이로 정해 주세요.")
-        }
+        customMissionProblem(title, targetMinutes)?.let { return state(notice = it) }
         repository.addCustomMission(title, category, targetMinutes)
         return state()
+    }
+
+    /**
+     * 내가 만든 미션 수정 (이름·종류·시간). 추가할 때와 같은 규칙으로 검사합니다.
+     * 이미 달성한 기록은 끝냈을 때의 이름·시간 그대로 남습니다.
+     */
+    fun updateCustomMission(
+        id: String,
+        title: String,
+        category: ActivityCategory,
+        targetMinutes: Int
+    ): ActivityUiState {
+        customMissionProblem(title, targetMinutes)?.let { return state(notice = it) }
+        if ((page as? ActivityPage.Running)?.mission?.id == id) {
+            return state(notice = "진행 중인 미션은 수정할 수 없어요.")
+        }
+        repository.updateCustomMission(id, title, category, targetMinutes)
+            ?: return state(notice = "수정할 미션을 찾을 수 없어요.")
+        return state()
+    }
+
+    /** 미션 이름·시간이 규칙에 맞지 않으면 안내 문구, 맞으면 null */
+    private fun customMissionProblem(title: String, targetMinutes: Int): String? = when {
+        title.isBlank() -> "미션 이름을 입력해 주세요."
+        title.trim().length > MAX_TITLE_LENGTH -> "미션 이름은 ${MAX_TITLE_LENGTH}자 이하로 입력해 주세요."
+        targetMinutes !in policy.customMinMinutes..policy.customMaxMinutes ->
+            "목표 시간은 ${policy.customMinMinutes}~${policy.customMaxMinutes}분 사이로 정해 주세요."
+        else -> null
     }
 
     fun removeCustomMission(id: String): ActivityUiState {
@@ -300,13 +322,6 @@ class ActivityController(
                 appCheckedUntilMillis = null
             )
         )
-        return state()
-    }
-
-    /** 초기화: 진행 시간을 0으로 되돌리고 멈춥니다. 기록은 남기지 않습니다. */
-    fun resetTimer(): ActivityUiState {
-        val running = page as? ActivityPage.Running ?: return state()
-        setRunning(running.copy(accumulatedMillis = 0L, resumedAtElapsedMillis = null, appCheckedUntilMillis = null))
         return state()
     }
 
