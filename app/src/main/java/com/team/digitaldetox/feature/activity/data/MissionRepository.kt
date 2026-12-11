@@ -18,6 +18,9 @@ interface MissionRepository {
     fun addCustomMission(title: String, category: ActivityCategory, targetMinutes: Int): Mission
     fun removeCustomMission(id: String)
 
+    /** 내가 만든 미션의 이름·종류·시간을 바꿉니다. id 와 목록 순서는 그대로. 없는 id 면 null */
+    fun updateCustomMission(id: String, title: String, category: ActivityCategory, targetMinutes: Int): Mission?
+
     fun completions(): List<MissionCompletion>
     fun addCompletion(completion: MissionCompletion)
     fun completionsOn(date: LocalDate): List<MissionCompletion>
@@ -67,6 +70,23 @@ class InMemoryMissionRepository(
     @Synchronized
     override fun removeCustomMission(id: String) {
         custom.removeAll { it.id == id }
+    }
+
+    @Synchronized
+    override fun updateCustomMission(
+        id: String,
+        title: String,
+        category: ActivityCategory,
+        targetMinutes: Int
+    ): Mission? {
+        val trimmed = title.trim()
+        require(trimmed.isNotEmpty()) { "title must not be blank" }
+        require(targetMinutes > 0) { "targetMinutes must be positive" }
+        val index = custom.indexOfFirst { it.id == id }
+        if (index < 0) return null
+        val updated = custom[index].copy(title = trimmed, category = category, targetMinutes = targetMinutes)
+        custom[index] = updated
+        return updated
     }
 
     @Synchronized

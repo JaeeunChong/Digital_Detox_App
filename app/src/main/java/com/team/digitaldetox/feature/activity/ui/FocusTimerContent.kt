@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -63,7 +62,6 @@ fun FocusTimerContent(
     isTargetReached: () -> Boolean,
     onStart: () -> Unit,
     onPause: () -> Unit,
-    onReset: () -> Unit,
     onClose: () -> Unit,
     onTargetReached: () -> Unit
 ) {
@@ -71,7 +69,7 @@ fun FocusTimerContent(
     var elapsed by remember { mutableLongStateOf(elapsedMillis()) }
     val currentOnTargetReached by rememberUpdatedState(onTargetReached)
 
-    // 시작·일시정지·초기화로 상태가 바뀔 때마다 다시 계산하고, 흐르는 동안에는 0.25초마다 갱신합니다.
+    // 시작·일시정지·계속으로 상태가 바뀔 때마다 다시 계산하고, 흐르는 동안에는 0.25초마다 갱신합니다.
     LaunchedEffect(running) {
         elapsed = elapsedMillis()
         while (running.isTicking) {
@@ -88,12 +86,13 @@ fun FocusTimerContent(
     val remaining = (targetMillis - elapsed).coerceAtLeast(0L)
     val progress = if (targetMillis == 0L) 1f else (elapsed.toFloat() / targetMillis).coerceIn(0f, 1f)
     val elapsedMinutes = (elapsed / FocusTimerJudge.MILLIS_PER_MINUTE).toInt()
-    val pausedWithProgress = !running.isTicking && elapsed > 0L
 
     MissionWindowFrame(
         contentPadding = contentPadding,
         title = "타이머",
-        badgeIcons = listOf("icon_alarm_clock"), // 타이머 로고: Figma 시계 이미지가 들어오면 표시
+        badgeImage = "mission_title_timer", // 디자이너 '타이머' 배지 (없으면 글자 배지)
+        badgeIcons = listOf("icon_alarm_clock"),
+        showSprout = true,
         centered = true,
         onClose = onClose
     ) {
@@ -102,11 +101,15 @@ fun FocusTimerContent(
             Text(
                 mission.title,
                 modifier = Modifier
-                    .widthIn(min = 180.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(PaperLight)
-                    .border(3.dp, DarkEdge, RoundedCornerShape(18.dp))
-                    .padding(horizontal = 28.dp, vertical = 8.dp),
+                    .widthIn(min = 220.dp)
+                    .skinOr(
+                        rememberSkin("mission_name_plate"), // 디자이너 이름 표 (글자 없는 연두색 바)
+                        Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(PaperLight)
+                            .border(3.dp, DarkEdge, RoundedCornerShape(18.dp))
+                    )
+                    .padding(horizontal = 32.dp, vertical = 10.dp),
                 color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Black,
                 textAlign = TextAlign.Center, maxLines = 2
             )
@@ -118,42 +121,52 @@ fun FocusTimerContent(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            OptionalPixelImage("icon_alarm_clock", Modifier.size(68.dp)) {
+            OptionalPixelImage("icon_alarm_clock", Modifier.size(76.dp)) {
                 DrawnClock(progress, Modifier.size(60.dp))
             }
             Spacer(Modifier.width(10.dp))
             Text(
                 formatMillis(remaining),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFEAF2D2))
-                    .border(3.dp, DarkEdge, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                    .skinOr(
+                        rememberSkin("mission_time_box"), // 디자이너 시간 칸 (글자 없는 연두색 칸)
+                        Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFFEAF2D2))
+                            .border(3.dp, DarkEdge, RoundedCornerShape(14.dp))
+                    )
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
                 color = Ink, fontSize = 46.sp, fontWeight = FontWeight.Black
             )
         }
 
         // 진행 막대
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(10.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(Tan)
-        ) {
-            Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Green))
-        }
+        PixelProgressBar(progress)
 
-        // 초기화 / 시작 / 일시정지
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PaperButton("초기화", Modifier.weight(1f), enabled = elapsed > 0L, onClick = onReset)
-            GreenButton(
-                if (pausedWithProgress) "계속" else "시작",
-                enabled = !running.isTicking,
-                modifier = Modifier.weight(1f),
-                onClick = onStart
-            )
-            PaperButton("일시정지", Modifier.weight(1f), enabled = running.isTicking, onClick = onPause)
+        // 버튼 2개 (회의 결정: 초기화 없음)
+        // 왼쪽 버튼: 시작 전 = 시작 → 흐르는 중 = 종료 → 일시정지 중 = 계속 → (계속 누르면) 다시 종료
+        // 오른쪽 버튼: 일시정지 (흐르는 중에만 누를 수 있음)
+        // 종료 = X 와 같음: 진행 시간이 있으면 '그만둘까요?' 확인 창
+        val notStarted = !running.isTicking && elapsed == 0L
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            when {
+                running.isTicking -> ImageButton("mission_btn_stop", enabled = true, modifier = Modifier.weight(1f), onClick = onClose) {
+                    PaperButton("종료", Modifier.fillMaxWidth(), onClick = onClose)
+                }
+                notStarted -> ImageButton("mission_btn_start", enabled = true, modifier = Modifier.weight(1f), onClick = onStart) {
+                    GreenButton("시작", true, Modifier.fillMaxWidth(), onClick = onStart)
+                }
+                else -> ImageButton("mission_btn_resume", enabled = true, modifier = Modifier.weight(1f), onClick = onStart) {
+                    GreenButton("계속", true, Modifier.fillMaxWidth(), onClick = onStart)
+                }
+            }
+            ImageButton("mission_btn_pause", enabled = running.isTicking, modifier = Modifier.weight(1f), onClick = onPause) {
+                PaperButton("일시정지", Modifier.fillMaxWidth(), enabled = running.isTicking, onClick = onPause)
+            }
         }
 
         Text(
@@ -162,7 +175,7 @@ fun FocusTimerContent(
             color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
         )
         Text(
-            if (!running.isTicking && elapsed == 0L) "'시작'을 누르면 타이머가 시작돼요."
+            if (notStarted) "'시작'을 누르면 타이머가 시작돼요."
             else "목표 시간을 채우면 경험치(${policy.expMin}~${policy.expMax})와 재화(~${policy.coinBase})를 받아요.\n중간에 그만두면 보상이 없어요.",
             modifier = Modifier.fillMaxWidth(),
             color = HintInk, fontSize = 13.sp, textAlign = TextAlign.Center

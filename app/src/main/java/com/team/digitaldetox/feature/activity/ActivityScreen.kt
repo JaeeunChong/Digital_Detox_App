@@ -9,7 +9,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -26,15 +28,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import com.team.digitaldetox.R
 import com.team.digitaldetox.feature.activity.ui.FocusTimerContent
 import com.team.digitaldetox.feature.activity.ui.GreenButton
 import com.team.digitaldetox.feature.activity.ui.Ink
 import com.team.digitaldetox.feature.activity.ui.MissionListContent
 import com.team.digitaldetox.feature.activity.ui.MissionResultContent
-import com.team.digitaldetox.feature.activity.ui.Paper
 import com.team.digitaldetox.feature.activity.ui.PaperButton
+import com.team.digitaldetox.feature.activity.ui.PixelDialogWindow
 import com.team.digitaldetox.feature.activity.ui.PixelImage
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -162,6 +163,9 @@ fun ActivityScreen(onBack: () -> Unit) {
                             update(controller.addCustomMission(title, category, minutes))
                         },
                         onRemoveCustom = { update(controller.removeCustomMission(it)) },
+                        onEditCustom = { id, title, category, minutes ->
+                            update(controller.updateCustomMission(id, title, category, minutes))
+                        },
                         onUnlockSleep = { showUnlockDialog = true },
                         onRequestStepPermission = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -183,7 +187,6 @@ fun ActivityScreen(onBack: () -> Unit) {
                         isTargetReached = { controller.isTargetReached() },
                         onStart = { update(controller.resumeTimer()) },
                         onPause = { update(controller.pauseTimer()) },
-                        onReset = { update(controller.resetTimer()) },
                         onClose = { requestCloseTimer() },
                         onTargetReached = { update(controller.finishMission()) }
                     )
@@ -246,7 +249,7 @@ fun ActivityScreen(onBack: () -> Unit) {
 }
 
 
-/** 종이색 확인 창 (초록 버튼 = confirm, 종이 버튼 = dismiss) */
+/** 미션 창 모양의 확인 창 (초록 버튼 = confirm, 크림 버튼 = dismiss) */
 @Composable
 private fun PixelDialog(
     title: String,
@@ -257,14 +260,18 @@ private fun PixelDialog(
     onDismiss: () -> Unit,
     onOutsideClick: () -> Unit = onDismiss
 ) {
-    AlertDialog(
+    PixelDialogWindow(
+        title = title,
         onDismissRequest = onOutsideClick,
-        containerColor = Paper,
-        titleContentColor = Ink,
-        textContentColor = Ink,
-        title = { Text(title, fontWeight = FontWeight.Black) },
-        text = { Text(message) },
-        confirmButton = { GreenButton(confirmText, true, onClick = onConfirm) },
-        dismissButton = { PaperButton(dismissText, onClick = onDismiss) }
-    )
+        buttons = {
+            PaperButton(dismissText, Modifier.weight(1f), onClick = onDismiss)
+            GreenButton(confirmText, true, Modifier.weight(1f), onClick = onConfirm)
+        }
+    ) {
+        Text(
+            message,
+            modifier = Modifier.fillMaxWidth(),
+            color = Ink, fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center
+        )
+    }
 }
