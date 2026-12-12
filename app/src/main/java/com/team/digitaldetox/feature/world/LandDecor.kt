@@ -51,15 +51,15 @@ internal val CharacterSpot = Offset(0.512f, 0.462f)
 // residents on the grass around them. Each item has its own spot, because the small and big
 // pictures differ in shape. Placed by hand on a drag-and-drop preview.
 private val ItemSpots = mapOf(
-    "house_small" to DecorSpot(Offset(0.293f, 0.473f), width = 0.495f),
-    "house_big" to DecorSpot(Offset(0.293f, 0.473f), width = 0.585f),
-    "field_sprout" to DecorSpot(Offset(0.347f, 0.709f), width = 0.485f),
-    "field_crops" to DecorSpot(Offset(0.349f, 0.725f), width = 0.575f),
-    "tree_small" to DecorSpot(Offset(0.657f, 0.388f), width = 0.47f),
-    "tree_big" to DecorSpot(Offset(0.681f, 0.372f), width = 0.47f),
-    "resident_bird" to DecorSpot(Offset(0.832f, 0.394f), width = 0.11f),
-    "resident_rabbit" to DecorSpot(Offset(0.815f, 0.641f), width = 0.12f),
-    "resident_squirrel" to DecorSpot(Offset(0.155f, 0.553f), width = 0.11f)
+    "house_small" to DecorSpot(Offset(0.324f, 0.466f), width = 0.435f),
+    "house_big" to DecorSpot(Offset(0.305f, 0.464f), width = 0.55f),
+    "field_sprout" to DecorSpot(Offset(0.357f, 0.69f), width = 0.365f),
+    "field_crops" to DecorSpot(Offset(0.347f, 0.725f), width = 0.44f),
+    "tree_small" to DecorSpot(Offset(0.725f, 0.374f), width = 0.47f),
+    "tree_big" to DecorSpot(Offset(0.756f, 0.354f), width = 0.43f),
+    "resident_bird" to DecorSpot(Offset(0.774f, 0.464f), width = 0.11f),
+    "resident_rabbit" to DecorSpot(Offset(0.629f, 0.665f), width = 0.12f),
+    "resident_squirrel" to DecorSpot(Offset(0.589f, 0.347f), width = 0.11f)
 )
 
 /**
@@ -86,9 +86,9 @@ internal fun giftSpot(index: Int, isHome: Boolean): DecorSpot? =
 
 // Grass around the house, field and tree of a new land, clear of them. Placed on the drag-and-drop page.
 private val GiftSpots = listOf(
-    DecorSpot(Offset(0.784f, 0.484f), width = 0.09f),
-    DecorSpot(Offset(0.619f, 0.583f), width = 0.09f),
-    DecorSpot(Offset(0.086f, 0.603f), width = 0.09f)
+    DecorSpot(Offset(0.186f, 0.624f), width = 0.09f),
+    DecorSpot(Offset(0.217f, 0.47f), width = 0.09f),
+    DecorSpot(Offset(0.298f, 0.6f), width = 0.09f)
 )
 
 // Grass on the home land, clear of the tent, path, stream and residents.
@@ -104,11 +104,26 @@ internal fun homeResidents(): List<ShopItem> = ShopCatalog.itemsFor(ShopTab.Resi
 /**
  * Draws [items] at the spots [spotOf] gives over a land picture that fills the page: by default
  * bought items (from `ShopOwnership.shownIn`) on a new land, or [homeResidentSpot] on the home
- * land. Lower items are drawn later, so they stand in front of higher ones.
+ * land. The squirrel [gifts] put down on the land are drawn with them at their gift places
+ * ([giftSpot]). Lower pictures are drawn later, so they stand in front of higher ones: a gift
+ * in front of a house's base shows in front of the house.
+ *
+ * @param gifts Gift by place, from `GiftStorage.placedOn`.
+ * @param isHome Whether this is the home land, which has its own gift places.
  */
 @Composable
-internal fun LandDecor(items: List<ShopItem>, spotOf: (ShopItem) -> DecorSpot? = ::decorSpot) {
-    SpotImages(items.mapNotNull { item -> spotOf(item)?.let { SpotImage(item.id, item.imageRes, it, item.name) } })
+internal fun LandDecor(
+    items: List<ShopItem>,
+    spotOf: (ShopItem) -> DecorSpot? = ::decorSpot,
+    gifts: Map<Int, GiftItem> = emptyMap(),
+    isHome: Boolean = false
+) {
+    SpotImages(
+        items.mapNotNull { item -> spotOf(item)?.let { SpotImage(item.id, item.imageRes, it, item.name) } } +
+            gifts.mapNotNull { (place, gift) ->
+                giftSpot(place, isHome)?.let { SpotImage("gift$place", gift.imageRes, it, gift.label) }
+            }
+    )
 }
 
 /**
@@ -126,19 +141,6 @@ internal fun rememberIdleBeat(): State<Float> =
 
 /** Time to squash once (the same time again to stretch back), in milliseconds. */
 internal const val IdleHalfMillis = 550
-
-/**
- * Draws the squirrel gifts put down on a land, at its gift places ([giftSpot]).
- *
- * @param gifts Gift by place, from `GiftStorage.placedOn`.
- * @param isHome Whether this is the home land, which has its own places.
- */
-@Composable
-internal fun PlacedGifts(gifts: Map<Int, GiftItem>, isHome: Boolean) {
-    SpotImages(gifts.mapNotNull { (place, gift) ->
-        giftSpot(place, isHome)?.let { SpotImage("gift$place", gift.imageRes, it, gift.label) }
-    })
-}
 
 /** One picture standing still on a land at [spot]. */
 private class SpotImage(
