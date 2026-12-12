@@ -16,8 +16,9 @@ data class VillageState(
 )
 
 /**
- * Turns a [VillageState] into one line of text and back, e.g. `1;5;320;750;1;2,0`
- * (version; level; affinity; leaves; character page; stage of each opened new land).
+ * Turns a [VillageState] into one line of text and back, e.g. `1;5;320;750;1;2/1,0`
+ * (version; level; affinity; leaves; character page; stage of each opened new land, with the
+ * chosen picture after a slash when it is an earlier stage's).
  *
  * Only the stages are stored, not the prices: lands are rebuilt with [VillageRegion.newLand],
  * so a price change in the code also applies to saved villages.
@@ -31,15 +32,22 @@ object VillageCodec {
         return listOf(Version, p.level, p.affinity, p.leaves, state.characterPage, encodeLands(state.lands)).joinToString(";")
     }
 
-    /** Stage of each opened new land, e.g. "2,0". The home land and locked lands are not written. */
+    /**
+     * Stage of each opened new land, e.g. "2/1,0" (the first land is good and shows the normal
+     * picture). The home land and locked lands are not written.
+     */
     fun encodeLands(lands: List<VillageRegion>): String =
-        lands.drop(1).filter { it.isUnlocked }.joinToString(",") { it.stage.ordinal.toString() }
+        lands.drop(1).filter { it.isUnlocked }.joinToString(",") { land ->
+            val look = land.shownStage.takeIf { it != land.stage }
+            land.stage.ordinal.toString() + (look?.let { "/${it.ordinal}" } ?: "")
+        }
 
     /** Lands rebuilt from [encodeLands], ending with one locked land. Throws on broken text. */
     fun decodeLands(text: String): List<VillageRegion> {
-        val opened = if (text.isEmpty()) emptyList() else text.split(",").map { LandStage.entries[it.toInt()] }
-        return (listOf(VillageRegion.Home) + opened.mapIndexed { index, stage ->
-            VillageRegion.newLand(index + 1).copy(isUnlocked = true, stage = stage)
+        val opened = if (text.isEmpty()) emptyList() else text.split(",").map { it.split("/") }
+        return (listOf(VillageRegion.Home) + opened.mapIndexed { index, parts ->
+            val land = VillageRegion.newLand(index + 1).copy(isUnlocked = true, stage = LandStage.entries[parts[0].toInt()])
+            parts.getOrNull(1)?.let { land.withLook(LandStage.entries[it.toInt()]) } ?: land
         }).withNextLand()
     }
 

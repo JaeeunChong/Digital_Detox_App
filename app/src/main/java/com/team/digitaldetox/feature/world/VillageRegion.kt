@@ -45,15 +45,32 @@ data class Requirement(val level: Int, val leaves: Int) {
  * @property unlock Level and leaves needed to open this land. Null for the home land.
  * @property upgrades Requirements for each next stage, in order. Empty for the home land.
  * @property isUnlocked Whether the land is open.
- * @property stage Current look of the land.
+ * @property stage Current stage of the land: how many residents it can hold.
+ * @property look Picture the user chose from a stage already reached, or null to show [stage].
  */
 data class VillageRegion(
     val name: String,
     val unlock: Requirement?,
     val upgrades: List<Requirement>,
     val isUnlocked: Boolean,
-    val stage: LandStage = LandStage.BARREN
+    val stage: LandStage = LandStage.BARREN,
+    val look: LandStage? = null
 ) {
+    /** Stage whose picture is shown: the chosen [look] if it has been reached, otherwise [stage]. */
+    val shownStage: LandStage
+        get() = look?.takeIf { isUnlocked && it <= stage } ?: stage
+
+    /** Stages whose picture the user can pick: every stage reached so far. Empty while locked. */
+    val looks: List<LandStage>
+        get() = if (isUnlocked) LandStage.entries.filter { it <= stage } else emptyList()
+
+    /**
+     * The land showing the picture of [look] (its stage and residents stay the same), or null if
+     * [look] has not been reached yet.
+     */
+    fun withLook(look: LandStage): VillageRegion? =
+        if (look in looks) copy(look = look.takeIf { it != stage }) else null
+
     /** Residents that can be placed on this land: 0 while locked, then 1, 2, 3 by stage. */
     val residentSlots: Int
         get() = if (isUnlocked) stage.residentSlots else 0
@@ -89,7 +106,8 @@ data class VillageRegion(
         val nextStage = stage.next ?: return null
         if (!cost.isMetBy(progress)) return null
         val paid = progress.spendLeaves(cost.leaves) ?: return null
-        return paid to copy(stage = nextStage)
+        // A new stage shows its own new picture.
+        return paid to copy(stage = nextStage, look = null)
     }
 
     companion object {
