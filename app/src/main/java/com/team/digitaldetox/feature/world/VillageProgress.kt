@@ -8,8 +8,8 @@ import java.util.Locale
  * Residents give affinity every day. Each resident's daily affinity resets every day
  * and decides that day's coins; the same amount also piles up here as cumulative
  * affinity, which raises the village level. Daily affinity and coin payouts are not
- * implemented yet (they need D's residents and the team's coin rule), so the screen
- * uses [Sample].
+ * implemented yet (they need D's residents and the team's coin rule). A new village
+ * starts from [Start]; leaves come from missions and residents.
  *
  * @property level Current village level. Starts at 1.
  * @property affinity Cumulative affinity inside the current level, from 0 to [affinityToNextLevel] - 1.
@@ -65,7 +65,10 @@ data class VillageProgress(
     }
 
     companion object {
-        /** Example values for the village screen: Lv. 5, 700 / 1100, 1,250 leaves. */
+        /** A new village right after install: Lv. 1, 0 / 100, no leaves. */
+        val Start = VillageProgress(level = 1, affinity = 0, leaves = 0)
+
+        /** Example values for tests and a demo: Lv. 5, 700 / 1100, 1,250 leaves. */
         val Sample = VillageProgress(level = 5, affinity = 700, leaves = 1250)
     }
 }

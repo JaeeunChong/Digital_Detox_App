@@ -12,6 +12,15 @@ class VillageProgressTest {
     }
 
     @Test
+    fun start_isLevel1WithEmptyBarAndNoLeaves() {
+        val start = VillageProgress.Start
+        assertEquals(1, start.level)
+        assertEquals(0, start.affinity)
+        assertEquals(0, start.leaves)
+        assertEquals(100, start.affinityToNextLevel)
+    }
+
+    @Test
     fun sample_isLevel5WithBarAlmostTwoThirdsFull() {
         val sample = VillageProgress.Sample
         assertEquals(5, sample.level)
