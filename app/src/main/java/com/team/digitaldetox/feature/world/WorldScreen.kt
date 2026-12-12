@@ -482,9 +482,9 @@ private fun NoticeOverlay(notice: VillageNotice?, onDismiss: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(current.title, color = NoticeTitle, fontSize = 32.sp, fontWeight = FontWeight.Black, style = NoticeShadow)
+                Text(keepWords(current.title), color = NoticeTitle, fontSize = 32.sp, fontWeight = FontWeight.Black, style = NoticeShadow)
                 current.lines.forEach {
-                    Text(it, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, style = NoticeShadow)
+                    Text(keepWords(it), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, style = NoticeShadow)
                 }
             }
         }
@@ -543,6 +543,14 @@ private fun LandPage(
         }
         // The home land keeps the character in the middle; other lands use CharacterSpot, which is
         // placed together with the bought items.
+        // Tapping the character shows one of its lines over its head for a moment.
+        var talk by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(talk) {
+            if (talk != null) {
+                delay(CharacterTalkMillis)
+                talk = null
+            }
+        }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val center = if (isHome) HomeCharacterSpot else CharacterSpot
             AnimatedVisibility(
@@ -554,11 +562,39 @@ private fun LandPage(
                 enter = fadeIn(tween(250)) + scaleIn(initialScale = 0.6f, animationSpec = tween(350)),
                 exit = fadeOut(tween(150))
             ) {
-                BouncingCharacter(characterBitmap, idle)
+                BouncingCharacter(
+                    characterBitmap,
+                    idle,
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = "캐릭터와 이야기하기"
+                    ) { talk = nextCharacterTalk(talk) }
+                )
             }
         }
         // Gift bubbles over the residents, in front of the character so they can always be tapped.
         ResidentBubbles(bubbles, spotOf = { if (isHome) homeResidentSpot(it.id) else decorSpot(it) }, onTap = onBubble)
+        // The character's line over its head, in front of the gift bubbles so they never cover it.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val center = if (isHome) HomeCharacterSpot else CharacterSpot
+            AnimatedVisibility(
+                visible = showCharacter && talk != null,
+                modifier = Modifier
+                    .offset(x = maxWidth * (center.x - 0.5f))
+                    .fillMaxWidth()
+                    .height(maxHeight * center.y - CharacterSize / 2 + 4.dp),
+                enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.8f, animationSpec = tween(200)),
+                exit = fadeOut(tween(200))
+            ) {
+                Box(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentAlignment = Alignment.BottomCenter) {
+                    // Keep the last line while fading out.
+                    var shown by remember { mutableStateOf("") }
+                    talk?.let { shown = it }
+                    CharacterSpeech(shown)
+                }
+            }
+        }
         when {
             isHome -> Unit
             !land.isUnlocked -> {

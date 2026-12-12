@@ -98,7 +98,7 @@ internal fun ResidentTalk(kind: ResidentKind, onTake: () -> Unit, onClose: () ->
                             .padding(start = 22.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
-                        Text(line, color = CardInk, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 21.sp)
+                        Text(keepWords(line), color = CardInk, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 21.sp)
                     }
                 }
                 DotButton("${kind.giftLabel} 받기", onClick = onTake)
