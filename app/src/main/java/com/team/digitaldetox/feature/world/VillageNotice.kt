@@ -1,12 +1,22 @@
 package com.team.digitaldetox.feature.world
 
+/** How a [VillageNotice] looks. The three big events get their own card; the rest is plain text. */
+enum class NoticeKind { Plain, LevelUp, Opened, Upgraded }
+
 /**
- * Short message that pops up on the village screen for a moment.
+ * Short message that pops up on the village screen.
  *
- * @property title First line, e.g. "레벨 업! Lv. 6".
+ * @property title First line, e.g. "새 땅이 열렸습니다". For [NoticeKind.LevelUp] it is the new
+ *   level in a sentence, e.g. "레벨 6이 되었습니다!", shown under the "Level up" picture.
  * @property lines What the event gave the user, one per line. May be empty.
+ * @property kind Which card shows it. A plain notice and the level-up card hide by themselves;
+ *   the opening and upgrade cards stay until tapped.
  */
-data class VillageNotice(val title: String, val lines: List<String> = emptyList()) {
+data class VillageNotice(
+    val title: String,
+    val lines: List<String> = emptyList(),
+    val kind: NoticeKind = NoticeKind.Plain
+) {
 
     companion object {
         /** Lines shown when the bridge to the next land has just appeared. */
@@ -26,12 +36,19 @@ data class VillageNotice(val title: String, val lines: List<String> = emptyList(
             val upgrades = lands.filter { it.nextUpgrade?.level in reached }.map { "${it.name} 강화 가능!" }
             val nextLevel = lands.nextLockedIndex()?.let { lands[it].unlock?.level }
             val nextLand = if (nextLevel in reached && lands.canOpenNext(after)) NextLandLines else emptyList()
-            return VillageNotice("레벨 업! Lv. ${after.level}", upgrades + nextLand)
+            return VillageNotice(levelReached(after.level), upgrades + nextLand, NoticeKind.LevelUp)
         }
+
+        /**
+         * "레벨 6이 되었습니다!": the particle follows how the number is read. 2 (이), 4 (사),
+         * 5 (오) and 9 (구) end in a vowel and take 가; the rest, 10 and 100 included, take 이.
+         */
+        fun levelReached(level: Int): String =
+            "레벨 $level${if (level % 10 in setOf(2, 4, 5, 9)) "가" else "이"} 되었습니다!"
 
         /** Notice for opening [land] (already opened): it can now hold its first resident. */
         fun opened(land: VillageRegion): VillageNotice =
-            VillageNotice("새 땅이 열렸습니다", listOf("주민 ${land.residentSlots}명 배치 가능!"))
+            VillageNotice("새 땅이 열렸습니다", listOf("주민 ${land.residentSlots}명 배치 가능!"), NoticeKind.Opened)
 
         /**
          * Notice for raising [land] (already upgraded) one stage: it can hold one more resident.
@@ -40,7 +57,8 @@ data class VillageNotice(val title: String, val lines: List<String> = emptyList(
         fun upgraded(land: VillageRegion, opensNext: Boolean = false): VillageNotice = VillageNotice(
             "땅 강화 완료!",
             listOf("${land.name} → ${land.stage.label}", "주민 수 증가! 최대 ${land.residentSlots}명") +
-                if (opensNext) NextLandLines else emptyList()
+                if (opensNext) NextLandLines else emptyList(),
+            NoticeKind.Upgraded
         )
     }
 }
