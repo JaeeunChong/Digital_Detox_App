@@ -62,6 +62,8 @@ private val Ink = Color(0xFF452408)
 private val SubInk = Color(0xFF866532)
 private val SlotFill = Color(0xFFFBEACF)
 private val SlotEdge = Color(0xFFB58B5E)
+private val RareFill = Color(0xFFF3E9FB)
+private val RareEdge = Color(0xFF7C62C0)
 
 /**
  * E. Shop screen, reached from the "E. 상점" button on the test home: the [ShopWindow] on a
@@ -107,7 +109,8 @@ fun ShopScreen(onBack: () -> Unit) {
 /**
  * The shop window: four tabs (마을 / 주민 / 캐릭터 / 보관함) and the items each tab sells, with
  * their leaf price. The village tab has small 집 / 밭 / 나무 tabs that show two items each.
- * The storage tab only says it is empty for now.
+ * The storage tab shows the squirrel's gift boxes, which open into one random [GiftItem],
+ * and the items kept so far.
  *
  * Tapping 구매 asks to buy an item with leaves. A bought house, field, tree or outfit gets a
  * "사용" button; only one item per group (one region's houses, fields or trees, or the
@@ -208,7 +211,7 @@ fun ShopWindow(
                         ShopItemList(items = ShopCatalog.itemsFor(tab), state = slotState, px = px)
                     }
                     tab.sellsItems -> ShopItemList(items = ShopCatalog.itemsFor(tab), state = slotState, px = px)
-                    else -> StorageEmpty(px)
+                    else -> StorageTab(px = px)
                 }
             }
 
@@ -486,6 +489,65 @@ private fun ShopItemSlot(item: ShopItem, state: SlotState, px: (Float) -> Dp) {
     }
 }
 
+/**
+ * Storage tab: unopened squirrel gift boxes first, each with an "열기" button, then the
+ * gift items kept so far with their count. The storage is saved on the device.
+ */
+@Composable
+private fun StorageTab(px: (Float) -> Dp) {
+    val context = LocalContext.current
+    var storage by remember { mutableStateOf(GiftStorage.load(context)) }
+    var opened by remember { mutableStateOf<GiftItem?>(null) }
+
+    if (storage.boxes.isEmpty() && storage.items.isEmpty()) {
+        StorageEmpty(px)
+        return
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(px(16f)),
+        contentPadding = PaddingValues(bottom = px(8f))
+    ) {
+        opened?.let { item ->
+            item(key = "opened") {
+                Text(
+                    text = if (item.rarity == GiftRarity.Rare) {
+                        "귀한 선물! 상자에서 ${withParticle(item.label, "이", "가")} 나왔어요!"
+                    } else {
+                        "상자에서 ${withParticle(item.label, "이", "가")} 나왔어요!"
+                    },
+                    color = if (item.rarity == GiftRarity.Rare) RareEdge else Ink,
+                    fontSize = px(24f).asSp(),
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        items(storage.boxes.size) { index ->
+            GiftBoxSlot(
+                region = storage.boxes[index],
+                px = px,
+                onOpen = {
+                    val (next, item) = storage.openBox(index)
+                    storage = next
+                    opened = item
+                    GiftStorage.save(context, next)
+                }
+            )
+        }
+        val kept = GiftItem.entries.filter { (storage.items[it] ?: 0) > 0 }
+        if (kept.isNotEmpty()) item(key = "keptTitle") { StorageTitle("가진 선물", px) }
+        items(kept.chunked(3)) { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(px(17f))) {
+                row.forEach { item ->
+                    GiftItemCell(item, storage.items.getValue(item), px)
+                }
+            }
+        }
+    }
+}
+
 /** Plain text where a button would be, for states with nothing to tap. */
 @Composable
 private fun SlotLabel(text: String, px: (Float) -> Dp) {
@@ -502,6 +564,66 @@ private fun withParticle(word: String, withFinal: String, withoutFinal: String):
     val last = word.lastOrNull() ?: return word
     val hasFinal = last in '가'..'힣' && (last - '가') % 28 != 0
     return word + if (hasFinal) withFinal else withoutFinal
+}
+
+/** One unopened gift box, in the same paper slot as shop items, with an "열기" button. */
+@Composable
+private fun GiftBoxSlot(region: Int, px: (Float) -> Dp, onOpen: () -> Unit) {
+    val shape = CutCornerShape(px(16f))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(px(150f))
+            .background(SlotFill, shape)
+            .border(px(3f), SlotEdge, shape)
+            .padding(horizontal = px(20f), vertical = px(12f)),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PixelImage(id = R.drawable.shop_gift_box, modifier = Modifier.size(px(110f)), contentScale = ContentScale.Fit)
+        Spacer(Modifier.width(px(20f)))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(px(6f))) {
+            Text("다람쥐 선물 상자", color = Ink, fontSize = px(28f).asSp(), fontWeight = FontWeight.ExtraBold)
+            Text("${region}번째 땅 다람쥐", color = SubInk, fontSize = px(21f).asSp())
+        }
+        Box(
+            modifier = Modifier
+                .size(px(120f), px(62f))
+                .noRippleClick(onOpen),
+            contentAlignment = Alignment.Center
+        ) {
+            PixelImage(id = R.drawable.shop_tab_on, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+            Text("열기", color = Ink, fontSize = px(24f).asSp(), fontWeight = FontWeight.ExtraBold)
+        }
+    }
+}
+
+/**
+ * One kept gift item: picture, name and how many. Three fit in a row. Rare items get a
+ * purple border so they stand out from common ones.
+ */
+@Composable
+private fun GiftItemCell(item: GiftItem, count: Int, px: (Float) -> Dp) {
+    val shape = CutCornerShape(px(12f))
+    val rare = item.rarity == GiftRarity.Rare
+    Column(
+        modifier = Modifier
+            .size(px(190f), px(250f))
+            .background(if (rare) RareFill else SlotFill, shape)
+            .border(px(if (rare) 5f else 3f), if (rare) RareEdge else SlotEdge, shape)
+            .padding(px(10f)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(px(4f))
+    ) {
+        PixelImage(id = item.imageRes, modifier = Modifier.size(px(100f)), contentScale = ContentScale.Fit)
+        Text(item.label, color = Ink, fontSize = px(22f).asSp(), fontWeight = FontWeight.Bold)
+        Text("× $count", color = SubInk, fontSize = px(21f).asSp())
+    }
+}
+
+/** Small bold heading inside the storage tab. */
+@Composable
+private fun StorageTitle(text: String, px: (Float) -> Dp) {
+    Text(text, color = Ink, fontSize = px(24f).asSp(), fontWeight = FontWeight.ExtraBold)
 }
 
 /** Storage tab with nothing in it: a short message in the middle of the list area. */
