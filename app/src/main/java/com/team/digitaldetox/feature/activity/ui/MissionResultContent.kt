@@ -24,8 +24,8 @@ import com.team.digitaldetox.feature.activity.model.MissionType
 
 /**
  * 결과 창 (타이머가 끝났을 때, 걸음 보상을 받았을 때).
- * 결과 로고: result_success / result_stopped 이미지가 들어오면 그 이미지,
- * 지금은 저장소의 achievement_03(메달, 성공)과 check_empty(실패)를 씁니다.
+ * 결과 로고: B 전용 이미지 result_success / result_stopped / result_gave_up 을 쓰고,
+ * 이미지가 없으면 저장소의 achievement_03(메달)과 world_icon_lock(자물쇠)을 씁니다.
  */
 @Composable
 fun MissionResultContent(
@@ -35,9 +35,10 @@ fun MissionResultContent(
 ) {
     val success = completion.outcome == MissionOutcome.SUCCESS
 
-    MissionWindowFrame(contentPadding = contentPadding, title = "결과", centered = true, onClose = onDone) {
-        // 결과 로고: 성공 = 메달, 다른 앱 사용 = 자물쇠, 중간 종료 = 그림 없음
-        // (result_success / result_stopped 이미지가 저장소에 들어오면 그 이미지를 씁니다)
+    // 제목 배지: 디자이너의 글자 없는 배지(mission_title_blank) 위에 '결과'를 씀
+    MissionWindowFrame(contentPadding = contentPadding, title = "결과", showSprout = true, centered = true, onClose = onDone) {
+        // 결과 로고: 성공 = 메달(result_success), 다른 앱 사용 = 휴대폰 금지(result_stopped),
+        // 중간 종료 = 모래시계(result_gave_up). 이미지가 없으면 저장소의 메달·자물쇠 / 그림 없음
         when (completion.outcome) {
             MissionOutcome.SUCCESS -> OptionalPixelImage(
                 "result_success",
@@ -51,7 +52,10 @@ fun MissionResultContent(
             ) {
                 PixelImage(R.drawable.world_icon_lock, Modifier.size(80.dp))
             }
-            MissionOutcome.GAVE_UP -> Unit
+            MissionOutcome.GAVE_UP -> OptionalPixelImage(
+                "result_gave_up",
+                Modifier.align(Alignment.CenterHorizontally).size(96.dp)
+            ) {}
         }
         Text(
             if (completion.type == MissionType.STEPS) "걸음 목표 달성" else completion.outcome.label,
@@ -66,7 +70,7 @@ fun MissionResultContent(
         )
 
         Column(
-            modifier = Modifier.innerBox().padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.resultBox().padding(horizontal = 16.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
