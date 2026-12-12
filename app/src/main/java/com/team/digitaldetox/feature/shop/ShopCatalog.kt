@@ -75,6 +75,7 @@ object ShopCatalog {
     )
 
     // Outfits only. The straw-hat farmer is the character's default look, not an item.
+    // The outfit in use is worn by the character in the village (characterImage in CharacterLook.kt).
     private val character = listOf(
         ShopItem("outfit_green", "초록 멜빵옷", "풀잎 색 작업복", 600, R.drawable.shop_outfit_green),
         ShopItem("outfit_purple", "할로윈 호박옷", "호박 얼굴이 그려진 할로윈 옷", 600, R.drawable.shop_outfit_purple),
