@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
@@ -54,8 +55,6 @@ import com.team.digitaldetox.feature.shop.ShopItem
 import com.team.digitaldetox.feature.shop.ShopOwnership
 import com.team.digitaldetox.feature.shop.ShopTab
 import com.team.digitaldetox.feature.shop.ShopWindow
-import com.team.digitaldetox.feature.shop.SquirrelGift
-import java.time.LocalDate
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
@@ -91,7 +90,6 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -160,14 +158,17 @@ fun WorldScreen(
     // The character wears the outfit in use, so buying or using one in the shop changes it at once.
     // Decoded once per outfit and shared: the picture is large, so loading it twice wastes memory.
     val characterBitmap = ImageBitmap.imageResource(characterImage(character, ownership.outfitInUse()))
-    // Resident gifts: the bird and rabbit once a day, the squirrel every few days (its day is kept
-    // in the shop storage). Read again when the shop closes, since boxes are opened there.
-    var dailyGifts by remember(context) { mutableStateOf(DailyGifts.load(context)) }
-    // The shop storage: the squirrel's last box day, and the gifts put down on each land.
-    // Read again when the shop closes, since boxes are opened there.
+    // Resident gifts, which pile up on each day the app is opened. MainActivity counts the day
+    // when the app comes to the front; the village counts it too, in case a new day began while
+    // it was open, and reads the gifts again.
+    var stock by remember(context) { mutableStateOf(ResidentStock.recordVisit(context)) }
+    LifecycleResumeEffect(context) {
+        stock = ResidentStock.recordVisit(context)
+        onPauseOrDispose { }
+    }
+    // The shop storage: the gifts put down on each land. Read again when the shop closes, since
+    // boxes are opened there.
     var gifts by remember(context, showShop) { mutableStateOf(GiftStorage.load(context)) }
-    val lastBoxDay = gifts.lastGiftDay
-    var today by remember { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     // Opens on the land the character is on. The pager keeps its page through rotation itself.
     val pagerState = rememberPagerState(initialPage = characterPage) { lands.size }
     LaunchedEffect(current, lands, characterPage) { store.save(VillageState(current, lands, characterPage)) }
@@ -177,40 +178,40 @@ fun WorldScreen(
     val scope = rememberCoroutineScope()
     val nextLocked = lands.nextLockedIndex()
 
-    // Only the latest resident of each kind gives gifts; its bubble shows on its land while ready.
-    fun giftReady(kind: ResidentKind): Boolean =
-        if (kind == ResidentKind.Squirrel) SquirrelGift.isReady(lastBoxDay, today) else dailyGifts.isReady(kind, today)
-    fun bubblesOn(page: Int): List<ResidentKind> =
-        if (!lands[page].isUnlocked) emptyList()
-        else ResidentKind.entries.filter { ResidentGifts.activeRegion(it, ownership, lands.lastIndex) == page && giftReady(it) }
+    // Only the latest resident of each kind gives gifts; its bubble shows on its land while it
+    // has any ready, with how many.
+    fun bubblesOn(page: Int): Map<ResidentKind, Int> =
+        if (!lands[page].isUnlocked) emptyMap()
+        else ResidentKind.entries
+            .filter { ResidentGifts.activeRegion(it, ownership, lands.lastIndex) == page && stock.count(it) > 0 }
+            .associateWith { stock.count(it) }
     fun takeGift(kind: ResidentKind) {
-        today = LocalDate.now().toEpochDay()
-        if (!giftReady(kind)) return
+        val count = stock.count(kind)
+        if (count == 0) return
         val region = ResidentGifts.activeRegion(kind, ownership, lands.lastIndex)
         when (kind) {
             ResidentKind.Bird -> {
-                val n = ResidentGifts.pickAmount(kind, region)!!
+                val n = List(count) { ResidentGifts.pickAmount(kind, region)!! }.sum()
                 current = current.copy(leaves = current.leaves + n)
                 notice = VillageNotice("${kind.label}가 선물을 줬어요", listOf("나뭇잎 +$n"))
             }
             ResidentKind.Rabbit -> {
-                val n = ResidentGifts.pickAmount(kind, region)!!
+                val n = List(count) { ResidentGifts.pickAmount(kind, region)!! }.sum()
                 val after = current.addAffinity(n)
                 val levelUp = if (after.level > current.level) VillageNotice.levelUp(current.level, after, lands) else null
                 notice = VillageNotice(levelUp?.title ?: "${kind.label}가 선물을 줬어요", listOf("경험치 +$n") + levelUp?.lines.orEmpty())
                 current = after
             }
             ResidentKind.Squirrel -> {
-                val next = GiftStorage.load(context).receiveSquirrelBox(today, ResidentGifts.boxRegion(region)) ?: return
+                val next = GiftStorage.load(context).withSquirrelBoxes(ResidentGifts.boxRegion(region), count)
                 GiftStorage.save(context, next)
                 gifts = next
-                notice = VillageNotice("${kind.label}가 선물 상자를 줬어요", listOf("상점 보관함에서 열어 보세요"))
+                val title = if (count == 1) "${kind.label}가 선물 상자를 줬어요" else "${kind.label}가 선물 상자 ${count}개를 줬어요"
+                notice = VillageNotice(title, listOf("상점 보관함에서 열어 보세요"))
             }
         }
-        if (kind != ResidentKind.Squirrel) {
-            dailyGifts = dailyGifts.taken(kind, today)
-            DailyGifts.save(context, dailyGifts)
-        }
+        stock = stock.taken(kind)
+        ResidentStock.save(context, stock)
     }
 
     // New affinity from the caller (residents, later) raises the level here. Leaves are kept as
@@ -478,7 +479,7 @@ private fun LandPage(
     progress: VillageProgress,
     characterBitmap: ImageBitmap,
     decor: List<ShopItem>,
-    bubbles: List<ResidentKind>,
+    bubbles: Map<ResidentKind, Int>,
     onBubble: (ResidentKind) -> Unit,
     placedGifts: Map<Int, GiftItem>,
     bridge: Bridge,

@@ -1,24 +1,12 @@
 package com.team.digitaldetox.feature.shop
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
 class SquirrelGiftTest {
-
-    @Test
-    fun firstGiftIsReadyAtOnce() {
-        assertTrue(SquirrelGift.isReady(lastGiftDay = null, today = 100))
-    }
-
-    @Test
-    fun nextGiftWaitsThreeDays() {
-        assertFalse(SquirrelGift.isReady(lastGiftDay = 100, today = 102))
-        assertTrue(SquirrelGift.isReady(lastGiftDay = 100, today = 103))
-    }
 
     @Test
     fun rareChanceGrowsTenPercentPerRegionUpTo80() {
@@ -51,16 +39,9 @@ class SquirrelGiftTest {
     }
 
     @Test
-    fun boxIsStoredWithItsRegionAndDay() {
-        val storage = GiftStorage().receiveSquirrelBox(today = 100, region = 2)!!
-        assertEquals(listOf(2), storage.boxes)
-        assertEquals(100L, storage.lastGiftDay)
-    }
-
-    @Test
-    fun secondBoxWithinThreeDaysIsRefused() {
-        val storage = GiftStorage().receiveSquirrelBox(today = 100, region = 1)!!
-        assertNull(storage.receiveSquirrelBox(today = 101, region = 1))
+    fun readyBoxesAreStoredWithTheirRegion() {
+        val storage = GiftStorage(boxes = listOf(1)).withSquirrelBoxes(region = 2, count = 2)
+        assertEquals(listOf(1, 2, 2), storage.boxes)
     }
 
     @Test
@@ -83,8 +64,10 @@ class SquirrelGiftTest {
 
     @Test
     fun saveTextRoundTrips() {
-        val storage = GiftStorage(listOf(1, 4), mapOf(GiftItem.Clover to 2, GiftItem.Pebble to 1), 123L)
+        val storage = GiftStorage(listOf(1, 4), mapOf(GiftItem.Clover to 2, GiftItem.Pebble to 1))
         assertEquals(storage, GiftStorage.decode(storage.encode()))
+        // An older save still holds the squirrel's last box day in its third part.
+        assertEquals(storage, GiftStorage.decode("1,4|Clover:2,Pebble:1|123|"))
         assertEquals(GiftStorage(), GiftStorage.decode(GiftStorage().encode()))
     }
 
@@ -92,7 +75,7 @@ class SquirrelGiftTest {
     fun brokenSaveTextIsSkippedNotCrashing() {
         assertEquals(GiftStorage(), GiftStorage.decode(null))
         val read = GiftStorage.decode("2,x,0|Clover:2,Gone:1,Acorn:-1|abc")
-        assertEquals(GiftStorage(listOf(2), mapOf(GiftItem.Clover to 2), null), read)
+        assertEquals(GiftStorage(listOf(2), mapOf(GiftItem.Clover to 2)), read)
     }
 
     @Test

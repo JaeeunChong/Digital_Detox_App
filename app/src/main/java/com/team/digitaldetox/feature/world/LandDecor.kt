@@ -26,7 +26,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Box
 import androidx.annotation.DrawableRes
+import com.team.digitaldetox.R
 import com.team.digitaldetox.feature.shop.GiftItem
 import com.team.digitaldetox.feature.shop.ShopCatalog
 import com.team.digitaldetox.feature.shop.ShopItem
@@ -177,17 +179,20 @@ private fun SpotImages(images: List<SpotImage>) {
 }
 
 /**
- * Draws a bubble over each resident in [kinds] whose gift is ready, using the same spots as
- * [LandDecor]. The bubble floats just above the resident's head and bobs gently; tapping it
- * calls [onTap] with that resident.
+ * Draws a bubble over each resident in [ready] whose gifts are waiting, using the same spots as
+ * [LandDecor]. The bubble floats just above the resident's head and bobs gently; with two or
+ * more gifts a red number badge sits on its top right corner. Tapping it calls [onTap] with
+ * that resident.
+ *
+ * @param ready Gifts waiting per resident (`ResidentStock.count`).
  */
 @Composable
 internal fun ResidentBubbles(
-    kinds: List<ResidentKind>,
+    ready: Map<ResidentKind, Int>,
     spotOf: (ShopItem) -> DecorSpot?,
     onTap: (ResidentKind) -> Unit
 ) {
-    if (kinds.isEmpty()) return
+    if (ready.isEmpty()) return
     val bob by rememberInfiniteTransition(label = "bubble").animateFloat(
         initialValue = 0f,
         targetValue = -6f,
@@ -197,7 +202,7 @@ internal fun ResidentBubbles(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val box = Size(maxWidth.value, maxHeight.value)
         val residents = ShopCatalog.itemsFor(ShopTab.Resident)
-        kinds.forEach { kind ->
+        ready.forEach { (kind, count) ->
             val item = residents.firstOrNull { it.id == kind.id } ?: return@forEach
             val spot = spotOf(item) ?: return@forEach
             key(kind) {
@@ -206,19 +211,41 @@ internal fun ResidentBubbles(
                 val residentHeight = spot.width * box.width * resident.height / resident.width
                 val size = BubbleWidth * box.width
                 val bottom = stretchPoint(spot.bottomCenter, box)
-                Image(
-                    bitmap = bubble,
-                    contentDescription = "${kind.label}의 선물 받기",
-                    modifier = Modifier
+                val label = if (count > 1) "${kind.label}의 선물 ${count}개 받기" else "${kind.label}의 선물 받기"
+                Box(
+                    Modifier
                         .offset(x = (bottom.x - size / 2).dp, y = (bottom.y - residentHeight - size - 2f + bob).dp)
                         .size(size.dp, (size * bubble.height / bubble.width).dp)
-                        .clickable(role = Role.Button) { onTap(kind) },
-                    filterQuality = FilterQuality.None
-                )
+                        .clickable(role = Role.Button, onClickLabel = label) { onTap(kind) }
+                ) {
+                    Image(bitmap = bubble, contentDescription = label, modifier = Modifier.fillMaxSize(),
+                        filterQuality = FilterQuality.None)
+                    countBadge(count)?.let { badge ->
+                        // On the bubble's 16-cell grid: 9 cells wide, from cell 12 across and 4 cells above.
+                        val cell = size / BubbleCells
+                        Image(
+                            bitmap = ImageBitmap.imageResource(badge),
+                            contentDescription = null,
+                            modifier = Modifier.offset(x = (cell * 12).dp, y = (cell * -4).dp).size((cell * 9).dp),
+                            filterQuality = FilterQuality.None
+                        )
+                    }
+                }
             }
         }
     }
 }
+
+/** Returns the number badge for [count] gifts, or null when there is only one. */
+@DrawableRes
+private fun countBadge(count: Int): Int? = when {
+    count <= 1 -> null
+    count == 2 -> R.drawable.world_badge_count_2
+    else -> R.drawable.world_badge_count_3
+}
+
+/** Width of the bubble picture in pixel-art cells. */
+private const val BubbleCells = 16f
 
 /** Bubble width as a fraction of the land picture's width. */
 private const val BubbleWidth = 0.12f
