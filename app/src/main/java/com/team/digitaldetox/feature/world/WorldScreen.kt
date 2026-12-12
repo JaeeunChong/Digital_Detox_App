@@ -365,10 +365,10 @@ private val ShopDim = Color(0x5E000000)
 private val ShopTopSpace = 64.dp
 
 /**
- * Logo and leaf counter on one line, with the level card under them.
+ * Leaf counter at the top right, with the level card under it on the left.
  *
  * Drawn twice while the shop is open: blurred with the village, and again on top with
- * [leavesOnly], where the logo and card are invisible but keep their space. Both copies use
+ * [leavesOnly], where the card is invisible but keeps its space. Both copies use
  * this one layout, so the sharp leaf counter sits exactly over the blurred one.
  */
 @Composable
@@ -384,11 +384,6 @@ private fun TopOverlay(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Image(
-                painter = painterResource(R.drawable.offon_logo),
-                contentDescription = if (leavesOnly) null else "OFF:ON",
-                modifier = Modifier.height(36.dp).then(hidden)
-            )
             Spacer(Modifier.weight(1f))
             LeafCounter(current.leaves)
         }

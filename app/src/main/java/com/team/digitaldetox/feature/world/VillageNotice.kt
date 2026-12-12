@@ -31,7 +31,7 @@ data class VillageNotice(val title: String, val lines: List<String> = emptyList(
 
         /** Notice for opening [land] (already opened): it can now hold its first resident. */
         fun opened(land: VillageRegion): VillageNotice =
-            VillageNotice("새 땅 열림!", listOf("주민 ${land.residentSlots}명 배치 가능!"))
+            VillageNotice("새 땅이 열렸습니다", listOf("주민 ${land.residentSlots}명 배치 가능!"))
 
         /**
          * Notice for raising [land] (already upgraded) one stage: it can hold one more resident.

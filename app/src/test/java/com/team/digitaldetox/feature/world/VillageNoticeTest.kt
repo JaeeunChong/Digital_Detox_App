@@ -58,7 +58,7 @@ class VillageNoticeTest {
     @Test
     fun opened_saysOneResidentCanLiveThere() {
         val opened = lands[1].copy(isUnlocked = true)
-        assertEquals(VillageNotice("새 땅 열림!", listOf("주민 1명 배치 가능!")), VillageNotice.opened(opened))
+        assertEquals(VillageNotice("새 땅이 열렸습니다", listOf("주민 1명 배치 가능!")), VillageNotice.opened(opened))
     }
 
     @Test
