@@ -192,14 +192,14 @@ fun WorldScreen(
             ResidentKind.Bird -> {
                 val n = List(count) { ResidentGifts.pickAmount(kind, region)!! }.sum()
                 current = current.copy(leaves = current.leaves + n)
-                notice = VillageNotice("${kind.label}가 선물을 줬어요", listOf("나뭇잎 +$n"))
+                notice = VillageNotice.gift(kind, "${kind.label}가 선물을 줬어요", listOf("나뭇잎 +$n"))
             }
             ResidentKind.Rabbit -> {
                 val n = List(count) { ResidentGifts.pickAmount(kind, region)!! }.sum()
                 val after = current.addAffinity(n)
                 val levelUp = if (after.level > current.level) VillageNotice.levelUp(current.level, after, lands) else null
                 notice = levelUp?.copy(lines = listOf("경험치 +$n") + levelUp.lines)
-                    ?: VillageNotice("${kind.label}가 선물을 줬어요", listOf("경험치 +$n"))
+                    ?: VillageNotice.gift(kind, "${kind.label}가 선물을 줬어요", listOf("경험치 +$n"))
                 current = after
             }
             ResidentKind.Squirrel -> {
@@ -207,7 +207,7 @@ fun WorldScreen(
                 GiftStorage.save(context, next)
                 gifts = next
                 val title = if (count == 1) "${kind.label}가 선물 상자를 줬어요" else "${kind.label}가 선물 상자 ${count}개를 줬어요"
-                notice = VillageNotice(title, listOf("상점 보관함에서 열어 보세요"))
+                notice = VillageNotice.gift(kind, title, listOf("상점 보관함에서 열어 보세요"))
             }
         }
         stock = stock.taken(kind)
@@ -224,12 +224,12 @@ fun WorldScreen(
         if (after.level > current.level) notice = VillageNotice.levelUp(current.level, after, lands)
         current = after
     }
-    // A plain notice and the level-up card hide by themselves after a moment (the card a little
-    // later, as it has more to read). The opening and upgrade cards stay until tapped.
+    // A plain notice, the level-up card and a gift card hide by themselves after a moment (the
+    // cards a little later, as they have more to read). The opening and upgrade cards stay until tapped.
     LaunchedEffect(notice) {
         val millis = when (notice?.kind) {
             NoticeKind.Plain -> NoticeMillis
-            NoticeKind.LevelUp -> LevelUpMillis
+            NoticeKind.LevelUp, NoticeKind.Gift -> CardMillis
             else -> null
         }
         if (millis != null) {
@@ -810,8 +810,8 @@ private val LandsSaver = Saver<List<VillageRegion>, String>(
 /** Time a plain notice stays on screen, in milliseconds. */
 private const val NoticeMillis = 2_200L
 
-/** Time the level-up card stays on screen, in milliseconds. Tapping it closes it sooner. */
-private const val LevelUpMillis = 3_000L
+/** Time the level-up and gift cards stay on screen, in milliseconds. Tapping one closes it sooner. */
+private const val CardMillis = 3_000L
 
 /**
  * Village character that bobs in place forever: the body squashes down and stretches back
