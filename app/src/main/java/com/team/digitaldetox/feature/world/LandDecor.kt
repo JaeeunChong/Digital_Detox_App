@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.dp
 import androidx.annotation.DrawableRes
+import com.team.digitaldetox.feature.shop.GiftItem
 import com.team.digitaldetox.feature.shop.ShopCatalog
 import com.team.digitaldetox.feature.shop.ShopItem
 import com.team.digitaldetox.feature.shop.ShopTab
@@ -65,6 +66,28 @@ private val HomeResidentSpots = mapOf(
     "resident_squirrel" to DecorSpot(Offset(0.25f, 0.492f), width = 0.11f)
 )
 
+/**
+ * Returns the spot of gift place [index] (0, 1 or 2) on a land: where a squirrel gift (a
+ * flower, pebble, mushroom, clover) can be put down, or null if there is no such place.
+ * Every land has three; the home land has its own three ([isHome]), because its picture differs.
+ */
+internal fun giftSpot(index: Int, isHome: Boolean): DecorSpot? =
+    (if (isHome) HomeGiftSpots else GiftSpots).getOrNull(index)
+
+// Grass around the house, field and tree of a new land, clear of them. Placed on the drag-and-drop page.
+private val GiftSpots = listOf(
+    DecorSpot(Offset(0.784f, 0.484f), width = 0.09f),
+    DecorSpot(Offset(0.619f, 0.583f), width = 0.09f),
+    DecorSpot(Offset(0.086f, 0.603f), width = 0.09f)
+)
+
+// Grass on the home land, clear of the tent, path, stream and residents.
+private val HomeGiftSpots = listOf(
+    DecorSpot(Offset(0.5f, 0.762f), width = 0.09f),
+    DecorSpot(Offset(0.799f, 0.623f), width = 0.09f),
+    DecorSpot(Offset(0.152f, 0.598f), width = 0.09f)
+)
+
 /** The residents on the home land: all three always live there, at their home spots. */
 internal fun homeResidents(): List<ShopItem> = ShopCatalog.itemsFor(ShopTab.Resident)
 
@@ -76,6 +99,19 @@ internal fun homeResidents(): List<ShopItem> = ShopCatalog.itemsFor(ShopTab.Resi
 @Composable
 internal fun LandDecor(items: List<ShopItem>, spotOf: (ShopItem) -> DecorSpot? = ::decorSpot) {
     SpotImages(items.mapNotNull { item -> spotOf(item)?.let { SpotImage(item.id, item.imageRes, it, item.name) } })
+}
+
+/**
+ * Draws the squirrel gifts put down on a land, at its gift places ([giftSpot]).
+ *
+ * @param gifts Gift by place, from `GiftStorage.placedOn`.
+ * @param isHome Whether this is the home land, which has its own places.
+ */
+@Composable
+internal fun PlacedGifts(gifts: Map<Int, GiftItem>, isHome: Boolean) {
+    SpotImages(gifts.mapNotNull { (place, gift) ->
+        giftSpot(place, isHome)?.let { SpotImage("gift$place", gift.imageRes, it, gift.label) }
+    })
 }
 
 /** One picture standing still on a land at [spot]. */

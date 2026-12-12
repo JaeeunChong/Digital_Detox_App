@@ -130,6 +130,10 @@ fun ShopScreen(onBack: () -> Unit) {
  *   already shows its leaf counter.
  * @param residentSlots Residents the land of [region] can hold now (1, 2, 3 by its stage).
  *   The resident tab shows how many are placed, and a resident cannot be bought once it is full.
+ * @param giftLand Land whose gift places the storage tab fills: 0 for the home land, else
+ *   the region. Defaults to [region].
+ * @param onGiftsChange Called with the storage after a gift was put down or picked up, so the
+ *   village can draw it at once.
  * @param tabs Tabs this shop offers; the others leave their places empty. The home land offers
  *   only [HomeShopTabs]: outfits, which every land shares, and the storage for the squirrel's
  *   gift boxes.
@@ -145,6 +149,8 @@ fun ShopWindow(
     onOwnershipChange: (ShopOwnership) -> Unit,
     showLeaves: Boolean,
     residentSlots: Int,
+    giftLand: Int = region,
+    onGiftsChange: (GiftStorage) -> Unit = {},
     tabs: List<ShopTab> = ShopTab.entries,
     modifier: Modifier = Modifier
 ) {
@@ -218,7 +224,7 @@ fun ShopWindow(
                         ShopItemList(items = ShopCatalog.itemsFor(tab), state = slotState, px = px)
                     }
                     tab.sellsItems -> ShopItemList(items = ShopCatalog.itemsFor(tab), state = slotState, px = px)
-                    else -> StorageTab(px = px)
+                    else -> StorageTab(px = px, land = giftLand, onGiftsChange = onGiftsChange)
                 }
             }
 
@@ -507,12 +513,20 @@ private fun ShopItemSlot(item: ShopItem, state: SlotState, px: (Float) -> Dp) {
  * gift items kept so far with their count. The storage is saved on the device.
  */
 @Composable
-private fun StorageTab(px: (Float) -> Dp) {
+private fun StorageTab(px: (Float) -> Dp, land: Int, onGiftsChange: (GiftStorage) -> Unit) {
     val context = LocalContext.current
     var storage by remember { mutableStateOf(GiftStorage.load(context)) }
     var opened by remember { mutableStateOf<GiftItem?>(null) }
+    val keep = { next: GiftStorage ->
+        storage = next
+        GiftStorage.save(context, next)
+        onGiftsChange(next)
+    }
+    val placed = storage.placedOn(land)
+    // The gift chosen with 놓기, waiting for the player to pick one of the free places.
+    var choosing by remember { mutableStateOf<GiftItem?>(null) }
 
-    if (storage.boxes.isEmpty() && storage.items.isEmpty()) {
+    if (storage.boxes.isEmpty() && storage.items.isEmpty() && placed.isEmpty()) {
         StorageEmpty(px)
         return
     }
@@ -549,12 +563,42 @@ private fun StorageTab(px: (Float) -> Dp) {
                 }
             )
         }
+        // The three gift places of the land on screen: a placed gift can be picked up again.
+        item(key = "placesTitle") {
+            StorageTitle(
+                choosing?.let { "${withParticle(it.label, "을", "를")} 놓을 자리를 골라 주세요" } ?: "이 땅의 선물 자리",
+                px
+            )
+        }
+        item(key = "places") {
+            Row(horizontalArrangement = Arrangement.spacedBy(px(17f))) {
+                repeat(GiftStorage.PLACES) { place ->
+                    GiftPlaceCell(
+                        placed[place], place, px,
+                        onTakeBack = { keep(storage.takeBack(land, place)) },
+                        // A free place takes the chosen gift.
+                        onPutHere = choosing?.let { gift ->
+                            {
+                                storage.place(land, gift, place)?.let(keep)
+                                choosing = null
+                            }
+                        }
+                    )
+                }
+            }
+        }
         val kept = GiftItem.entries.filter { (storage.items[it] ?: 0) > 0 }
         if (kept.isNotEmpty()) item(key = "keptTitle") { StorageTitle("가진 선물", px) }
+        val hasRoom = placed.size < GiftStorage.PLACES
         items(kept.chunked(3)) { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(px(17f))) {
                 row.forEach { item ->
-                    GiftItemCell(item, storage.items.getValue(item), px)
+                    GiftItemCell(
+                        item, storage.items.getValue(item), px,
+                        isChoosing = choosing == item,
+                        // Picks this gift (tap again to cancel); then a free place is chosen above.
+                        onPlace = if (hasRoom) ({ choosing = if (choosing == item) null else item }) else null
+                    )
                 }
             }
         }
@@ -615,7 +659,7 @@ private fun GiftBoxSlot(region: Int, px: (Float) -> Dp, onOpen: () -> Unit) {
  * purple border so they stand out from common ones.
  */
 @Composable
-private fun GiftItemCell(item: GiftItem, count: Int, px: (Float) -> Dp) {
+private fun GiftItemCell(item: GiftItem, count: Int, px: (Float) -> Dp, isChoosing: Boolean, onPlace: (() -> Unit)?) {
     val shape = CutCornerShape(px(12f))
     val rare = item.rarity == GiftRarity.Rare
     Column(
@@ -630,6 +674,8 @@ private fun GiftItemCell(item: GiftItem, count: Int, px: (Float) -> Dp) {
         PixelImage(id = item.imageRes, modifier = Modifier.size(px(100f)), contentScale = ContentScale.Fit)
         Text(item.label, color = Ink, fontSize = px(22f).asSp(), fontWeight = FontWeight.Bold)
         Text("× $count", color = SubInk, fontSize = px(21f).asSp())
+        // Chooses this gift to put down; hidden when all three places are taken.
+        if (onPlace != null) SmallButton(if (isChoosing) "취소" else "놓기", on = !isChoosing, px = px, onClick = onPlace)
     }
 }
 
@@ -637,6 +683,50 @@ private fun GiftItemCell(item: GiftItem, count: Int, px: (Float) -> Dp) {
 @Composable
 private fun StorageTitle(text: String, px: (Float) -> Dp) {
     Text(text, color = Ink, fontSize = px(24f).asSp(), fontWeight = FontWeight.ExtraBold)
+}
+
+/**
+ * One gift place of the land: the gift put there with a "치우기" button, or an empty place,
+ * which shows a "여기에" button while a gift is being placed ([onPutHere] not null).
+ */
+@Composable
+private fun GiftPlaceCell(item: GiftItem?, place: Int, px: (Float) -> Dp, onTakeBack: () -> Unit, onPutHere: (() -> Unit)?) {
+    val shape = CutCornerShape(px(12f))
+    Column(
+        modifier = Modifier
+            .size(px(190f), px(200f))
+            .background(if (item == null) Color.Transparent else SlotFill, shape)
+            .border(px(3f), SlotEdge, shape)
+            .padding(px(10f)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(px(4f), Alignment.CenterVertically)
+    ) {
+        if (item == null) {
+            Text("자리 ${place + 1}", color = SubInk, fontSize = px(22f).asSp(), fontWeight = FontWeight.Bold)
+            if (onPutHere != null) {
+                SmallButton("여기에", on = true, px = px, onClick = onPutHere)
+            } else {
+                Text("비어 있어요", color = SubInk, fontSize = px(20f).asSp())
+            }
+        } else {
+            PixelImage(id = item.imageRes, modifier = Modifier.size(px(90f)), contentScale = ContentScale.Fit)
+            Text(item.label, color = Ink, fontSize = px(21f).asSp(), fontWeight = FontWeight.Bold)
+            SmallButton("치우기", on = false, px = px, onClick = onTakeBack)
+        }
+    }
+}
+
+/** Short button with the tab pictures, for inside a gift cell. */
+@Composable
+private fun SmallButton(label: String, on: Boolean, px: (Float) -> Dp, onClick: () -> Unit) {
+    Box(modifier = Modifier.size(px(120f), px(46f)).noRippleClick(onClick), contentAlignment = Alignment.Center) {
+        PixelImage(
+            id = if (on) R.drawable.shop_tab_on else R.drawable.shop_tab_off,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.FillBounds
+        )
+        Text(label, color = Ink, fontSize = px(20f).asSp(), fontWeight = FontWeight.ExtraBold)
+    }
 }
 
 /** Storage tab with nothing in it: a short message in the middle of the list area. */
