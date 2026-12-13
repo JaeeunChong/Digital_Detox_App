@@ -175,29 +175,21 @@ data class ResidentStock(
             return ResidentStock(parts[0].toLongOrNull(), parts[1].toIntOrNull()?.coerceAtLeast(0) ?: 0, ready)
         }
 
-        private const val PREFS = "resident_gifts"
-        private const val KEY = "stock"
-
-        /** Loads the saved stock on this device. */
+        /** 기존 resident_gifts 저장값은 VillageStore에서 처음 읽을 때 가져옵니다. */
         fun load(context: Context): ResidentStock =
-            decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
+            VillageStore(context.applicationContext).loadResidentStock()
 
-        /** Saves [stock] on this device. */
+        /** 마을 재화·선물과 같은 저장소에 수령 가능 횟수를 기록합니다. */
         fun save(context: Context, stock: ResidentStock) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, stock.encode()).apply()
+            check(VillageStore(context.applicationContext).saveResidentStock(stock)) {
+                "주민 선물 수령 상태 저장에 실패했습니다."
+            }
         }
 
-        /**
-         * Counts today as a day the app was opened, adding the day's gifts once.
-         * Called whenever the app comes to the front.
-         *
-         * @return The stock after the visit.
-         */
-        fun recordVisit(context: Context, today: Long = LocalDate.now().toEpochDay()): ResidentStock {
-            val before = load(context)
-            val after = before.visit(today)
-            if (after != before) save(context, after)
-            return after
-        }
+        /** 하루 최초 방문을 공통 저장소의 단일 잠금 안에서 처리합니다. */
+        fun recordVisit(
+            context: Context,
+            today: Long = LocalDate.now().toEpochDay()
+        ): ResidentStock = VillageStore(context.applicationContext).recordResidentVisit(today)
     }
 }

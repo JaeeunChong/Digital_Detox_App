@@ -1,6 +1,7 @@
 package com.team.digitaldetox.feature.shop
 
 import android.content.Context
+import com.team.digitaldetox.feature.world.VillageStore
 import kotlin.random.Random
 
 /**
@@ -122,18 +123,21 @@ data class GiftStorage(
 
         private fun placeKey(land: Int, place: Int) = "$land/$place"
 
-        private const val PREFS = "shop_storage"
-        private const val KEY = "storage"
-
-        /** Loads the saved storage on this device. */
+        /**
+         * 공통 VillageStore에서 보관함을 읽습니다.
+         * 저장된 통합 데이터가 없다면 VillageStore가 구버전 shop_storage를 읽습니다.
+         */
         fun load(context: Context): GiftStorage =
-            decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
+            VillageStore(context.applicationContext).loadGiftStorage()
 
-        /** Saves [storage] on this device so it stays after the app is closed. */
+        /**
+         * 마을 재화 및 주민 선물과 같은 저장소에 보관함을 저장합니다.
+         * 기존 호출부를 위해 반환형은 Unit으로 유지합니다.
+         */
         fun save(context: Context, storage: GiftStorage) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString(KEY, storage.encode())
-                .apply()
+            check(VillageStore(context.applicationContext).saveGiftStorage(storage)) {
+                "선물 보관함 저장에 실패했습니다."
+            }
         }
     }
 }

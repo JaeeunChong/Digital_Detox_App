@@ -1,166 +1,136 @@
+
 package com.team.digitaldetox.feature.start
 
 import android.view.SoundEffectConstants
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.dp
-import com.team.digitaldetox.R
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.team.digitaldetox.R
 
 @Composable
-fun StartScreen(
-    onStart: () -> Unit
-) {
-    // 중복 터치 방지
-    var isStarting by remember {
-        mutableStateOf(false)
-    }
-
-    // 화면 확대 및 투명도
-    val screenScale = remember {
-        Animatable(1f)
-    }
-
-    val screenAlpha = remember {
-        Animatable(1f)
-    }
-
+fun StartScreen(onStart: () -> Unit) {
+    var isStarting by remember { mutableStateOf(false) }
+    val screenScale = remember { Animatable(1f) }
+    val screenAlpha = remember { Animatable(1f) }
     val view = LocalView.current
+    val latestStart by rememberUpdatedState(onStart)
 
-    // START 버튼을 누르면 실행되는 애니메이션
+    // 기존 전환 효과가 끝난 뒤 한 번만 이동합니다.
     LaunchedEffect(isStarting) {
-        if (isStarting) {
-
-            // 1. 버튼을 누른 듯한 짧은 반응
-            screenScale.animateTo(
-                targetValue = 0.98f,
-                animationSpec = tween(
-                    durationMillis = 80
-                )
-            )
-
-            screenScale.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = 90
-                )
-            )
-
-            // 2. 숲 화면이 확대되면서 사라짐
-            coroutineScope {
-                launch {
-                    screenScale.animateTo(
-                        targetValue = 1.16f,
-                        animationSpec = tween(
-                            durationMillis = 480,
-                            easing = FastOutSlowInEasing
-                        )
-                    )
-                }
-
-                launch {
-                    delay(200)
-
-                    screenAlpha.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(
-                            durationMillis = 280
-                        )
-                    )
-                }
+        if (!isStarting) return@LaunchedEffect
+        screenScale.animateTo(0.98f, tween(80))
+        screenScale.animateTo(1f, tween(90))
+        coroutineScope {
+            launch {
+                screenScale.animateTo(1.16f, tween(480, easing = FastOutSlowInEasing))
             }
-
-            // 3. 애니메이션 종료 후 다음 화면 이동
-            onStart()
+            launch {
+                delay(200)
+                screenAlpha.animateTo(0f, tween(280))
+            }
         }
+        latestStart()
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFFFFF5E7))
-    ) {
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val scale = animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = tween(100),
+        label = "startPress"
+    )
+    val motion = rememberInfiniteTransition(label = "meadow")
+    val bob = motion.animateFloat(
+        initialValue = -2f,
+        targetValue = 2f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1450, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "startFloat"
+    )
+
+    Box(Modifier.fillMaxSize().background(Color(0xFFFFF5E7))) {
         BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = screenScale.value
-                    scaleY = screenScale.value
-                    alpha = screenAlpha.value
-                }
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = screenScale.value
+                scaleY = screenScale.value
+                alpha = screenAlpha.value
+            },
+            contentAlignment = Alignment.Center
         ) {
-            // 원본 이미지 크기: 921 x 2048
-            // 화면 비율에 따라 클릭 영역 위치 조정
-            val imageScale = maxOf(
-                maxWidth.value / 921f,
-                maxHeight.value / 2048f
-            )
+            val logoWidth = minOf(maxWidth * 0.83f, maxHeight * 0.45f, 440.dp)
+            val buttonWidth = minOf(maxWidth * 0.68f, maxHeight * 0.36f, 340.dp)
+            val spacing = maxHeight * 0.32f
 
-            val cropLeft =
-                (maxWidth.value - 921f * imageScale) / 2f
-
-            val cropTop =
-                (maxHeight.value - 2048f * imageScale) / 2f
-
-            // 픽셀 숲 배경
             Image(
-                painter = painterResource(
-                    R.drawable.start_background
-                ),
+                painter = painterResource(R.drawable.offon_meadow_bg),
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
             )
-
-            // 이미지 속 START 간판의 터치 영역
-            Box(
-                modifier = Modifier
-                    .offset(
-                        x = (cropLeft + 225f * imageScale).dp,
-                        y = (cropTop + 945f * imageScale).dp
-                    )
-                    .size(
-                        width = (480f * imageScale).dp,
-                        height = (165f * imageScale).dp
-                    )
+            Image(
+                painter = painterResource(R.drawable.offon_meadow_logo),
+                contentDescription = "OFF:ON",
+                modifier = Modifier.offset(y = -spacing)
+                    .width(logoWidth).aspectRatio(1047f / 279f)
+            )
+            Image(
+                painter = painterResource(R.drawable.offon_meadow_start),
+                contentDescription = "시작하기",
+                modifier = Modifier.offset(y = spacing)
+                    .width(buttonWidth).aspectRatio(979f / 326f)
                     .clickable(
-                        interactionSource = remember {
-                            MutableInteractionSource()
-                        },
+                        interactionSource = interactions,
                         indication = null,
-                        enabled = !isStarting,
                         role = Role.Button,
-                        onClickLabel = "시작하기"
-                    ) {
-                        view.playSoundEffect(
-                            SoundEffectConstants.CLICK
-                        )
-                        isStarting = true
+                        enabled = !isStarting,
+                        onClick = {
+                            if (!isStarting) {
+                                isStarting = true
+                                view.playSoundEffect(SoundEffectConstants.CLICK)
+                            }
+                        }
+                    )
+                    .graphicsLayer {
+                        translationY = bob.value.dp.toPx()
+                        scaleX = scale.value
+                        scaleY = scale.value
                     }
             )
         }

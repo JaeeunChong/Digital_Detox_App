@@ -47,7 +47,7 @@ import java.util.Locale
  * 타이머는 백그라운드에서도 시간이 흐르고, 앱이 종료돼도 다시 열면 이어집니다.
  */
 @Composable
-fun ActivityScreen(onBack: () -> Unit) {
+fun ActivityScreen(onBack: () -> Unit, showBackground: Boolean = true) {
     val context = LocalContext.current
     val module = remember { ActivityDependencies.get(context) }
     val controller = module.controller
@@ -144,7 +144,9 @@ fun ActivityScreen(onBack: () -> Unit) {
 
     // 배경: 저장소의 마을 그림 위에 미션 창을 띄웁니다.
     Box(Modifier.fillMaxSize()) {
-        PixelImage(R.drawable.village_background, Modifier.fillMaxSize(), ContentScale.Crop)
+        if (showBackground) {
+            PixelImage(R.drawable.village_background, Modifier.fillMaxSize(), ContentScale.Crop)
+        }
 
         Scaffold(
             containerColor = Color.Transparent,

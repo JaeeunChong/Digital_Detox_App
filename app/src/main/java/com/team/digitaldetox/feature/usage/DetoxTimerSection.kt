@@ -1,5 +1,6 @@
 package com.team.digitaldetox.feature.usage
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -13,6 +14,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import java.util.UUID
+import com.team.digitaldetox.feature.focus.FocusSessionGate
 
 private val TimerGreen = Color(0xFF477A55)
 private val TimerBeige = Color(0xFFFDEBD2)
@@ -44,24 +47,38 @@ fun DetoxTimerSection(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scheduleRepository = remember(context) { SleepScheduleRepository(context) }
     val rewardStore = remember(context) { DetoxRewardStore(context) }
+    val focusGate = remember(context) { FocusSessionGate(context) }
     val schedule = remember(scheduleRepository) { scheduleRepository.getSchedule() }
 
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var selectedMinutes by rememberSaveable { mutableIntStateOf(0) }
-    var remainingMillis by rememberSaveable { mutableLongStateOf(0L) }
-    var isRunning by rememberSaveable { mutableStateOf(false) }
-    var isAwaitingSleepChoice by rememberSaveable { mutableStateOf(false) }
-    var continueThroughSleep by rememberSaveable { mutableStateOf(false) }
-    var sessionStarted by rememberSaveable { mutableStateOf(false) }
-    var sessionClosed by rememberSaveable { mutableStateOf(false) }
-    var runStartedAtMillis by rememberSaveable { mutableLongStateOf(0L) }
-    var runStartedWithMillis by rememberSaveable { mutableLongStateOf(0L) }
+    var remainingMillis by remember { mutableLongStateOf(0L) }
+    var isRunning by remember { mutableStateOf(false) }
+    var isAwaitingSleepChoice by remember { mutableStateOf(false) }
+    var continueThroughSleep by remember { mutableStateOf(false) }
+    var sessionStarted by remember { mutableStateOf(false) }
+    var sessionClosed by remember { mutableStateOf(false) }
+    var runStartedAtMillis by remember { mutableLongStateOf(0L) }
+    var runStartedWithMillis by remember { mutableLongStateOf(0L) }
+    var runStartedAtElapsedMillis by remember { mutableLongStateOf(0L) }
+    var bedtimeAtElapsedMillis by remember { mutableLongStateOf(Long.MAX_VALUE) }
     var lastResult by rememberSaveable { mutableStateOf("") }
+    var sessionId by remember { mutableStateOf("") }
     var totalEligibleMillis by remember {
         mutableLongStateOf(rewardStore.totalEligibleMillis())
     }
 
-    // A 화면이 열려 있는 동안 현재 시각을 갱신한다.
+    // 별도 디톡스는 화면 밖에서 독립적으로 실행되지 않습니다.
+    // 화면을 떠나거나 회전으로 재생성되면 세션 자체를 취소하고 잠금을 해제합니다.
+    // 실행 상태를 rememberSaveable로 복구하지 않아 유령 세션을 방지합니다.
+    DisposableEffect(focusGate) {
+        onDispose {
+            // 화면이 사라지면 실제 세션도 종료됩니다. 완료 보상은 지급하지 않습니다.
+            focusGate.finishLegacy()
+        }
+    }
+
+    // 화면에 표시하는 취침 상태만 벽시계 기준으로 갱신합니다.
     LaunchedEffect(Unit) {
         while (true) {
             nowMillis = System.currentTimeMillis()
@@ -69,37 +86,65 @@ fun DetoxTimerSection(modifier: Modifier = Modifier) {
         }
     }
 
-    // 1초씩 감소시키는 대신 실제 경과 시간으로 남은 시간을 계산한다.
-    // 따라서 화면이 잠시 멈춰도 다시 그려질 때 경과 시간이 반영된다.
+    // 보상/남은 시간은 휴대전화 시각 변경에 영향받지 않는 경과 시계로 계산합니다.
     LaunchedEffect(isRunning, nowMillis) {
         if (!isRunning) return@LaunchedEffect
-        val finishAtMillis = runStartedAtMillis + runStartedWithMillis
-        val bedtimeAtMillis = schedule.nextBedtimeAfter(runStartedAtMillis)
-
-        if (!continueThroughSleep &&
-            schedule.bedHour * 60 + schedule.bedMinute !=
-            schedule.wakeHour * 60 + schedule.wakeMinute &&
-            bedtimeAtMillis < finishAtMillis &&
-            nowMillis >= bedtimeAtMillis
+        val elapsed = (SystemClock.elapsedRealtime() - runStartedAtElapsedMillis)
+            .coerceAtLeast(0L)
+        val elapsedBeforeSleep = if (bedtimeAtElapsedMillis == Long.MAX_VALUE) {
+            Long.MAX_VALUE
+        } else {
+            (bedtimeAtElapsedMillis - runStartedAtElapsedMillis).coerceAtLeast(0L)
+        }
+        if (!continueThroughSleep && elapsedBeforeSleep < runStartedWithMillis &&
+            elapsed >= elapsedBeforeSleep
         ) {
-            // 23:00에 정확히 멈춘 것으로 계산한다. 팝업 대기 시간은 보상 제외.
-            remainingMillis = (finishAtMillis - bedtimeAtMillis).coerceAtLeast(0L)
+            remainingMillis = (runStartedWithMillis - elapsedBeforeSleep).coerceAtLeast(0L)
             isRunning = false
             isAwaitingSleepChoice = true
         } else {
-            remainingMillis = (finishAtMillis - nowMillis).coerceAtLeast(0L)
+            remainingMillis = (runStartedWithMillis - elapsed).coerceAtLeast(0L)
             if (remainingMillis == 0L) {
                 isRunning = false
                 sessionClosed = true
-                // '이번만 계속'으로 취침 시간을 넘긴 경우에도 전 시간을 인정한다.
                 val earned = selectedMinutes.toLong() * MILLIS_PER_MINUTE
-                rewardStore.recordEligibleTime(earned)
+                val saved = rewardStore.recordEligibleTime(
+                    earned,
+                    completedAtMillis = System.currentTimeMillis(),
+                    sessionId = sessionId
+                )
                 totalEligibleMillis = rewardStore.totalEligibleMillis()
-                lastResult = "디톡스 완료! ${formatRewardTime(earned)}이 보상 인정 시간에 포함됐어요."
+                lastResult = if (saved) {
+                    "디톡스 완료! ${formatRewardTime(earned)}이 보상 인정 시간에 포함됐어요."
+                } else {
+                    "디톡스 기록 저장에 실패했어요. 기록을 확인해 주세요."
+                }
+                sessionId = ""
                 continueThroughSleep = false
                 sessionStarted = false
+                focusGate.finishLegacy()
             }
         }
+    }
+
+    fun startRunningSegment() {
+        if (!sessionStarted || sessionId.isBlank()) sessionId = UUID.randomUUID().toString()
+        sessionStarted = true
+        runStartedAtMillis = System.currentTimeMillis()
+        runStartedAtElapsedMillis = SystemClock.elapsedRealtime()
+        runStartedWithMillis = remainingMillis
+        val sleepMinutes = schedule.bedHour * 60 + schedule.bedMinute !=
+                schedule.wakeHour * 60 + schedule.wakeMinute
+        bedtimeAtElapsedMillis = if (continueThroughSleep || !sleepMinutes) {
+            Long.MAX_VALUE
+        } else {
+            val sleepAtMillis = schedule.nextBedtimeAfter(runStartedAtMillis)
+            val delta = (sleepAtMillis - runStartedAtMillis).coerceAtLeast(0L)
+            if (delta > Long.MAX_VALUE - runStartedAtElapsedMillis) Long.MAX_VALUE
+            else runStartedAtElapsedMillis + delta
+        }
+        lastResult = ""
+        isRunning = true
     }
 
     fun adjustMinutes(delta: Int) {
@@ -120,7 +165,11 @@ fun DetoxTimerSection(modifier: Modifier = Modifier) {
     }
 
     fun resetTimer(clearSelection: Boolean) {
+        focusGate.finishLegacy()
+        sessionId = ""
         isRunning = false
+        runStartedAtElapsedMillis = 0L
+        bedtimeAtElapsedMillis = Long.MAX_VALUE
         isAwaitingSleepChoice = false
         continueThroughSleep = false
         sessionStarted = false
@@ -214,8 +263,8 @@ fun DetoxTimerSection(modifier: Modifier = Modifier) {
                     onClick = {
                         if (isRunning) {
                             remainingMillis = (runStartedWithMillis -
-                                    (System.currentTimeMillis() - runStartedAtMillis))
-                                .coerceAtLeast(0L)
+                                    (SystemClock.elapsedRealtime() - runStartedAtElapsedMillis)
+                                        .coerceAtLeast(0L)).coerceAtLeast(0L)
                             isRunning = false
                         } else {
                             if (remainingMillis == 0L || sessionClosed) {
@@ -224,11 +273,9 @@ fun DetoxTimerSection(modifier: Modifier = Modifier) {
                                 sessionStarted = false
                                 continueThroughSleep = false
                             }
-                            sessionStarted = true
-                            runStartedAtMillis = System.currentTimeMillis()
-                            runStartedWithMillis = remainingMillis
-                            lastResult = ""
-                            isRunning = true
+                            if (!focusGate.tryStartLegacy {
+                                    startRunningSegment()
+                                }) lastResult = "다른 집중 타이머가 진행 중이에요. 종료 후 시작해 주세요."
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = TimerGreen)
@@ -284,24 +331,32 @@ fun DetoxTimerSection(modifier: Modifier = Modifier) {
                     continueThroughSleep = false
                     sessionClosed = true
                     sessionStarted = false
+                    focusGate.finishLegacy()
                     // 취침 전 실제 진행한 시간은 보상 인정 시간에 포함한다.
                     val earned = (selectedMinutes.toLong() * MILLIS_PER_MINUTE -
                             remainingMillis).coerceAtLeast(0L)
-                    rewardStore.recordEligibleTime(earned)
+                    val saved = rewardStore.recordEligibleTime(
+                        earned,
+                        completedAtMillis = System.currentTimeMillis(),
+                        sessionId = sessionId
+                    )
                     totalEligibleMillis = rewardStore.totalEligibleMillis()
-                    lastResult = "취침 모드로 전환했어요. 취침 전 " +
-                            "${formatRewardTime(earned)}은 보상에 인정됐어요."
+                    lastResult = if (saved) {
+                        "취침 모드로 전환했어요. 취침 전 ${formatRewardTime(earned)}은 보상에 인정됐어요."
+                    } else {
+                        "디톡스 기록 저장에 실패했어요. 기록을 확인해 주세요."
+                    }
+                    sessionId = ""
                 }) { Text("종료하고 취침") }
             },
             dismissButton = {
                 TextButton(onClick = {
-                    isAwaitingSleepChoice = false
-                    continueThroughSleep = true
-                    sessionStarted = true
-                    runStartedAtMillis = System.currentTimeMillis()
-                    runStartedWithMillis = remainingMillis
-                    lastResult = "이번 타이머만 계속해요. 남은 시간도 보상에 포함돼요."
-                    isRunning = true
+                    if (focusGate.tryStartLegacy {
+                            isAwaitingSleepChoice = false
+                            continueThroughSleep = true
+                            startRunningSegment()
+                            lastResult = "이번 타이머만 계속해요. 남은 시간도 보상에 포함돼요."
+                        }) Unit else lastResult = "다른 집중 타이머가 진행 중이에요."
                 }) { Text("이번만 계속") }
             }
         )

@@ -1,9 +1,9 @@
+
 package com.team.digitaldetox.feature.record
 
 import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,85 +19,48 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.team.digitaldetox.R
 import java.util.Calendar
+import java.util.Locale
 
-// -----------------------------
-// OFF:ON 활동일지 색상
-// -----------------------------
+private val Ink = Color(0xFF542B14)
+private val MutedInk = Color(0xFF916041)
+private val Paper = Color(0xFFFFEFD8)
+private val CellPaper = Color(0xFFFFF8ED)
+private val GreenInk = Color(0xFF6F9D31)
 
-private val Brown = Color(0xFF704023)
-private val Cream = Color(0xFFFFEBD2)
-private val LightCream = Color(0xFFFFF5E7)
-private val Green = Color(0xFF79BC45)
-private val SoftGreen = Color(0xFFECF3C8)
-
-// -----------------------------
-// 1. 날짜 및 미션 기록 모델
-// -----------------------------
-
-data class RecordDate(
-    val year: Int,
-    val month: Int,
-    val day: Int
-) {
+// 기존 모델 및 호출 계약 유지
+// 날짜와 메모는 이미지에 그려 넣지 않고 Compose에서 생성합니다.
+data class RecordDate(val year: Int, val month: Int, val day: Int) {
     fun moveDays(amount: Int): RecordDate {
-        val calendar = Calendar.getInstance().apply {
-            clear()
-            set(year, month - 1, day)
-            add(Calendar.DAY_OF_MONTH, amount)
+        val c = Calendar.getInstance().apply {
+            clear(); set(year, month - 1, day); add(Calendar.DAY_OF_MONTH, amount)
         }
-
-        return RecordDate(
-            calendar.get(Calendar.YEAR),
-            calendar.get(Calendar.MONTH) + 1,
-            calendar.get(Calendar.DAY_OF_MONTH)
-        )
+        return RecordDate(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
     }
 
     fun koreanLabel(): String {
-        val calendar = Calendar.getInstance().apply {
-            clear()
-            set(year, month - 1, day)
-        }
-
-        val weekdays = listOf(
-            "일", "월", "화", "수", "목", "금", "토"
-        )
-
-        val weekday = weekdays[
-            calendar.get(Calendar.DAY_OF_WEEK) - 1
-        ]
-
-        return "${year}년 ${month}월 ${day}일($weekday)"
+        val c = Calendar.getInstance().apply { clear(); set(year, month - 1, day) }
+        val weekday = listOf("일", "월", "화", "수", "목", "금", "토")[c.get(Calendar.DAY_OF_WEEK) - 1]
+        return "${year}년 ${month}월 ${day}일 ($weekday)"
     }
 
-    fun storageKey(): String {
-        return "%04d-%02d-%02d".format(
-            java.util.Locale.US,
-            year,
-            month,
-            day
-        )
-    }
+    fun storageKey() = String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
 
     companion object {
         fun today(): RecordDate {
-            val calendar = Calendar.getInstance()
-
-            return RecordDate(
-                calendar.get(Calendar.YEAR),
-                calendar.get(Calendar.MONTH) + 1,
-                calendar.get(Calendar.DAY_OF_MONTH)
-            )
+            val c = Calendar.getInstance()
+            return RecordDate(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
         }
     }
 }
@@ -114,1116 +77,402 @@ data class DailyRecord(
     val missions: List<MissionRecord>,
     val earnedLeaves: Int
 ) {
-    val allCompleted: Boolean
-        get() = missions.isNotEmpty() &&
-                missions.all { it.completed }
+    val allCompleted: Boolean get() = missions.isNotEmpty() && missions.all { it.completed }
 }
-
-// -----------------------------
-// 2. 테스트용 미션 기록
-// -----------------------------
 
 object RecordPreviewData {
-
     fun sample(): List<DailyRecord> {
         val today = RecordDate.today()
-
-        fun missions(
-            allCompleted: Boolean
-        ): List<MissionRecord> {
-            return listOf(
-                MissionRecord(
-                    "산책하기 15분",
-                    true,
-                    "record_walk",
-                    "🥾"
-                ),
-                MissionRecord(
-                    "책 읽기 20분",
-                    allCompleted,
-                    "record_book",
-                    "📚"
-                ),
-                MissionRecord(
-                    "음악 들으며 휴식하기 10분",
-                    true,
-                    "record_rest",
-                    "☕"
-                )
-            )
-        }
-
+        fun missions(all: Boolean) = listOf(
+            MissionRecord("산책하기 15분", true, "record_walk", "걷기"),
+            MissionRecord("책 읽기 20분", all, "record_book", "독서"),
+            MissionRecord("음악 들으며 휴식하기 10분", true, "record_rest", "휴식")
+        )
         return listOf(
-            DailyRecord(
-                date = today,
-                missions = missions(true),
-                earnedLeaves = 130
-            ),
-            DailyRecord(
-                date = today.moveDays(-3),
-                missions = missions(false),
-                earnedLeaves = 70
-            ),
-            DailyRecord(
-                date = today.moveDays(-6),
-                missions = missions(true),
-                earnedLeaves = 130
-            )
+            DailyRecord(today, missions(true), 130),
+            DailyRecord(today.moveDays(-3), missions(false), 70),
+            DailyRecord(today.moveDays(-6), missions(true), 130)
         )
     }
 }
 
-// -----------------------------
-// 3. 날짜별 개인 메모 저장소
-// SharedPreferences 사용
-// -----------------------------
-
-private class RecordMemoStore(
-    context: Context
-) {
-    private val preferences =
-        context.getSharedPreferences(
-            "offon_daily_memos",
-            Context.MODE_PRIVATE
-        )
-
-    private fun key(date: RecordDate): String {
-        return "memo_${date.storageKey()}"
-    }
-
-    fun get(date: RecordDate): String {
-        return preferences.getString(
-            key(date),
-            ""
-        ).orEmpty()
-    }
-
-    fun hasMemo(date: RecordDate): Boolean {
-        return get(date).isNotBlank()
-    }
-
-    fun save(
-        date: RecordDate,
-        content: String
-    ) {
-        val text = content.trim()
-
-        preferences.edit().apply {
-            if (text.isEmpty()) {
-                remove(key(date))
-            } else {
-                putString(key(date), text)
-            }
+private class RecordMemoStore(context: Context) {
+    private val prefs = context.getSharedPreferences("offon_daily_memos", Context.MODE_PRIVATE)
+    private fun key(date: RecordDate) = "memo_${date.storageKey()}"
+    fun get(date: RecordDate): String = prefs.getString(key(date), "").orEmpty()
+    fun hasMemo(date: RecordDate) = get(date).isNotBlank()
+    fun save(date: RecordDate, content: String) {
+        val value = content.trim()
+        prefs.edit().apply {
+            if (value.isBlank()) remove(key(date)) else putString(key(date), value)
         }.apply()
     }
 }
 
-// -----------------------------
-// 4. 이미지
-// -----------------------------
-
 @Composable
-private fun recordDrawableId(
-    name: String
-): Int {
+private fun assetId(name: String): Int {
     val context = LocalContext.current
-
     return remember(context, name) {
         @Suppress("DiscouragedApi")
-        context.resources.getIdentifier(
-            name,
-            "drawable",
-            context.packageName
-        )
+        context.resources.getIdentifier(name, "drawable", context.packageName)
     }
 }
 
 @Composable
-private fun RecordAsset(
+private fun PixelAsset(
     name: String,
-    fallback: String,
-    modifier: Modifier = Modifier
-) {
-    val id = recordDrawableId(name)
-
-    if (id != 0) {
-        Image(
-            painter = painterResource(id),
-            contentDescription = null,
-            modifier = modifier,
-            contentScale = ContentScale.Fit
-        )
-    } else {
-        Box(
-            modifier = modifier,
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = fallback,
-                fontSize = 24.sp,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
-
-// -----------------------------
-// 5. 공통 패널 및 버튼
-// -----------------------------
-
-@Composable
-private fun RecordPanel(
     modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
+    scale: ContentScale = ContentScale.Fit,
+    fallback: (@Composable () -> Unit)? = null
 ) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(23.dp))
-            .background(Cream)
-            .border(
-                4.dp,
-                Brown,
-                RoundedCornerShape(23.dp)
-            )
-            .padding(13.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        content = content
-    )
-}
-
-@Composable
-private fun RecordSmallButton(
-    label: String,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(32.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(Color(0xFFFFD9AC))
-            .border(
-                2.dp,
-                Brown,
-                RoundedCornerShape(9.dp)
-            )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            color = Brown,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.Black
+    val res = assetId(name)
+    if (res != 0) {
+        Image(
+            painter = painterResource(res),
+            contentDescription = null,
+            contentScale = scale,
+            modifier = modifier
         )
+    } else if (fallback != null) {
+        Box(modifier, contentAlignment = Alignment.Center) { fallback() }
     }
 }
 
 @Composable
-private fun RecordActionButton(
-    label: String,
-    enabled: Boolean = true,
+private fun PixelText(value: String, size: Int = 16, modifier: Modifier = Modifier, color: Color = Ink) {
+    Text(value, modifier = modifier, color = color, fontWeight = FontWeight.Black, fontSize = size.sp, textAlign = TextAlign.Center)
+}
+
+@Composable
+private fun ImageButton(
+    image: String,
+    fallback: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (enabled) SoftGreen
-                else Color(0xFFE2D7C7)
-            )
-            .border(
-                1.5.dp,
-                if (enabled) Green
-                else Color(0xFFB7A99A),
-                RoundedCornerShape(10.dp)
-            )
-            .clickable(
-                enabled = enabled,
-                onClick = onClick
-            )
-            .padding(
-                horizontal = 14.dp,
-                vertical = 9.dp
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            fontSize = 13.sp,
-            color = if (enabled) Brown
-            else Color.Gray,
-            fontWeight = FontWeight.Bold
-        )
+    Box(modifier.clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        PixelAsset(image, Modifier.fillMaxSize(), fallback = { PixelText(fallback, 21) })
     }
 }
 
-// -----------------------------
-// 6. 달력 메인 화면
-// -----------------------------
+@Composable
+private fun PanelFrame(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    Box(modifier) {
+        PixelAsset(
+            name = "log_panel",
+            modifier = Modifier.matchParentSize(),
+            scale = ContentScale.FillBounds,
+            fallback = {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(Paper))
+            }
+        )
+        content()
+    }
+}
 
 @Composable
 fun RecordScreen(
     onBack: () -> Unit,
     records: List<DailyRecord> = emptyList(),
-    character: String = "boy"
+    character: String = "boy",
+    showBackground: Boolean = true
 ) {
     val context = LocalContext.current
+    val memos = remember(context) { RecordMemoStore(context.applicationContext) }
+    val today = remember { RecordDate.today() }
+    var year by rememberSaveable { mutableIntStateOf(today.year) }
+    var month by rememberSaveable { mutableIntStateOf(today.month) }
+    var selectedDate by remember { mutableStateOf<RecordDate?>(null) }
+    var memoVersion by remember { mutableIntStateOf(0) }
+    val recordMap = remember(records) { records.associateBy { it.date } }
 
-    val memoStore = remember(context) {
-        RecordMemoStore(context.applicationContext)
+    fun shiftMonth(amount: Int) {
+        val c = Calendar.getInstance().apply { clear(); set(year, month - 1, 1); add(Calendar.MONTH, amount) }
+        year = c.get(Calendar.YEAR)
+        month = c.get(Calendar.MONTH) + 1
     }
 
-    // 메모 저장 후 달력을 다시 갱신하기 위한 값
-    var memoVersion by remember {
-        mutableIntStateOf(0)
-    }
-
-    val today = remember {
-        RecordDate.today()
-    }
-
-    var displayYear by rememberSaveable {
-        mutableIntStateOf(today.year)
-    }
-
-    var displayMonth by rememberSaveable {
-        mutableIntStateOf(today.month)
-    }
-
-    var selectedDate by remember {
-        mutableStateOf<RecordDate?>(null)
-    }
-
-    val recordMap = remember(records) {
-        records.associateBy { it.date }
-    }
-
-    fun changeMonth(amount: Int) {
-        val calendar = Calendar.getInstance().apply {
-            clear()
-            set(displayYear, displayMonth - 1, 1)
-            add(Calendar.MONTH, amount)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (showBackground) {
+            Image(painterResource(R.drawable.village_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Color(0x66000000)))
         }
 
-        displayYear = calendar.get(Calendar.YEAR)
-        displayMonth = calendar.get(Calendar.MONTH) + 1
-    }
-
-    val monthCalendar = remember(
-        displayYear,
-        displayMonth
-    ) {
-        Calendar.getInstance().apply {
-            clear()
-            set(displayYear, displayMonth - 1, 1)
-        }
-    }
-
-    val firstOffset =
-        monthCalendar.get(Calendar.DAY_OF_WEEK) - 1
-
-    val daysInMonth =
-        monthCalendar.getActualMaximum(
-            Calendar.DAY_OF_MONTH
-        )
-
-    // 메모가 있는 날짜를 달력에 표시
-    val memoDays = remember(
-        displayYear,
-        displayMonth,
-        memoVersion
-    ) {
-        (1..daysInMonth)
-            .filter { day ->
-                memoStore.hasMemo(
-                    RecordDate(
-                        displayYear,
-                        displayMonth,
-                        day
-                    )
-                )
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+            // 패널 폭에 맞춰 모든 크기를 비례 조절합니다. 하단 메뉴가 가려지는 작은 화면도 고려.
+            val w = minOf(maxWidth * 0.95f, 460.dp, maxHeight * 0.76f)
+            val start = Calendar.getInstance().apply { clear(); set(year, month - 1, 1) }
+            val offset = start.get(Calendar.DAY_OF_WEEK) - 1
+            val days = start.getActualMaximum(Calendar.DAY_OF_MONTH)
+            val weeks = (offset + days + 6) / 7
+            val memoDays = remember(year, month, memoVersion) {
+                (1..days).filter { memos.hasMemo(RecordDate(year, month, it)) }.toSet()
             }
-            .toSet()
-    }
-
-    Box(
-        modifier = Modifier.fillMaxSize()
-    ) {
-        Image(
-            painter = painterResource(
-                R.drawable.village_background
-            ),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
-        )
-
-        Box(
-            Modifier.fillMaxSize()
-                .background(Color(0xBDEEE5D5))
-        )
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .safeDrawingPadding(),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth(0.93f)
-                    .widthIn(max = 385.dp),
-                horizontalAlignment =
-                    Alignment.CenterHorizontally
-            ) {
-                val titleId =
-                    recordDrawableId("record_title")
-
-                if (titleId != 0) {
-                    Image(
-                        painter = painterResource(titleId),
-                        contentDescription = "활동일지",
-                        modifier = Modifier
-                            .width(220.dp)
-                            .height(65.dp),
-                        contentScale = ContentScale.Fit
-                    )
-                } else {
-                    Text(
-                        text = "📖 활동일지 🌱",
-                        fontSize = 29.sp,
-                        color = Brown,
-                        fontWeight = FontWeight.Black
-                    )
-                }
-
-                Spacer(Modifier.height(5.dp))
-
-                RecordPanel(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement =
-                            Arrangement.SpaceBetween
+            // Panel은 레퍼런스 비율, 제목은 패널 상단 바깥에 겹칩니다.
+            Box(Modifier.width(w).heightIn(max = maxHeight)) {
+                PanelFrame(Modifier.fillMaxWidth().padding(top = 26.dp)) {
+                    Column(
+                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                            .padding(start = 19.dp, end = 19.dp, top = 46.dp, bottom = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        RecordSmallButton("‹") {
-                            changeMonth(-1)
-                        }
-
-                        Text(
-                            text = "${displayYear}년 ${displayMonth}월",
-                            fontSize = 18.sp,
-                            color = Brown,
-                            fontWeight = FontWeight.Black
-                        )
-
-                        RecordSmallButton("›") {
-                            changeMonth(1)
-                        }
-
-                        RecordSmallButton("×") {
-                            onBack()
-                        }
-                    }
-
-                    Spacer(Modifier.height(15.dp))
-
-                    val weekdays = listOf(
-                        "일", "월", "화",
-                        "수", "목", "금", "토"
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        weekdays.forEachIndexed {
-                                index, day ->
-
-                            Box(
-                                modifier = Modifier.weight(1f),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = day,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = when (index) {
-                                        0 -> Color(0xFFD47C69)
-                                        6 -> Color(0xFF769CCE)
-                                        else -> Brown
-                                    }
-                                )
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            ImageButton("log_prev", "‹", Modifier.size(38.dp)) { shiftMonth(-1) }
+                            PixelText("${year}년 ${month}월", 19)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ImageButton("log_next", "›", Modifier.size(38.dp)) { shiftMonth(1) }
+                                Spacer(Modifier.width(5.dp))
+                                ImageButton("log_close", "×", Modifier.size(38.dp)) { onBack() }
                             }
                         }
+                        Spacer(Modifier.height(15.dp))
+                        Row(Modifier.fillMaxWidth()) {
+                            listOf("일", "월", "화", "수", "목", "금", "토").forEachIndexed { i, d ->
+                                PixelText(d, 15, Modifier.weight(1f), when(i) { 0 -> Color(0xFFCB513C); 6 -> Color(0xFF3672B8); else -> Ink })
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        repeat(weeks) { row ->
+                            Row(Modifier.fillMaxWidth()) {
+                                repeat(7) { column ->
+                                    val day = row * 7 + column - offset + 1
+                                    if (day in 1..days) {
+                                        val date = RecordDate(year, month, day)
+                                        val rec = recordMap[date]
+                                        val completed = rec?.missions?.any { it.completed } == true
+                                        DayTile(
+                                            day = day,
+                                            weekday = column,
+                                            isToday = date == today,
+                                            completed = completed,
+                                            hasMemo = day in memoDays,
+                                            modifier = Modifier.weight(1f).aspectRatio(0.96f)
+                                        ) { selectedDate = date }
+                                    } else {
+                                        Spacer(Modifier.weight(1f).aspectRatio(0.96f))
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        RecordLegend()
                     }
+                }
+                RecordTitle(Modifier.align(Alignment.TopCenter))
+            }
+        }
 
-                    Spacer(Modifier.height(6.dp))
+        selectedDate?.let { date ->
+            DetailDialog(
+                date = date,
+                record = recordMap[date],
+                character = character,
+                memo = memos.get(date),
+                onDismiss = { selectedDate = null },
+                onMove = { selectedDate = date.moveDays(it) },
+                onSave = { memos.save(date, it); memoVersion++ }
+            )
+        }
+    }
+}
 
-                    val numberOfWeeks =
-                        (firstOffset + daysInMonth + 6) / 7
+@Composable
+private fun DayTile(
+    day: Int,
+    weekday: Int,
+    isToday: Boolean,
+    completed: Boolean,
+    hasMemo: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(modifier.padding(1.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        PixelAsset(if (isToday) "log_today" else "log_day", Modifier.fillMaxSize(), ContentScale.FillBounds,
+            fallback = { Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(if (isToday) Color(0xFFEBF7BF) else CellPaper)) })
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val textColor = when (weekday) {
+                0 -> Color(0xFFCC5539)
+                6 -> Color(0xFF3875B9)
+                else -> Ink
+            }
+            PixelText("$day", 16, color = textColor)
+            Spacer(Modifier.height(3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                if (completed) PixelAsset("log_check", Modifier.size(16.dp), fallback = { PixelText("✓", 16, color = GreenInk) })
+                if (hasMemo) PixelAsset("log_pencil", Modifier.size(16.dp), fallback = { PixelText("✎", 16) })
+            }
+        }
+    }
+}
 
-                    repeat(numberOfWeeks) { week ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            repeat(7) { weekday ->
-                                val number =
-                                    week * 7 +
-                                            weekday -
-                                            firstOffset + 1
-
-                                if (
-                                    number in 1..daysInMonth
-                                ) {
-                                    val date = RecordDate(
-                                        displayYear,
-                                        displayMonth,
-                                        number
+@Composable
+private fun DetailDialog(
+    date: RecordDate,
+    record: DailyRecord?,
+    character: String,
+    memo: String,
+    onDismiss: () -> Unit,
+    onMove: (Int) -> Unit,
+    onSave: (String) -> Unit
+) {
+    var editing by remember(date) { mutableStateOf(false) }
+    var draft by remember(date, memo) { mutableStateOf(memo) }
+    val done = record?.missions?.filter { it.completed }.orEmpty()
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+            val width = minOf(maxWidth * 0.96f, 460.dp, maxHeight * 0.70f)
+            val height = minOf(maxHeight * 0.91f, width * 1.51f)
+            Box(Modifier.width(width).height(height)) {
+                PanelFrame(Modifier.fillMaxSize().padding(top = 26.dp)) {
+                    Column(
+                        Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, top = 44.dp, bottom = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            ImageButton("log_prev", "‹", Modifier.size(37.dp)) { onMove(-1) }
+                            PixelText(date.koreanLabel(), 17)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ImageButton("log_next", "›", Modifier.size(37.dp)) { onMove(1) }
+                                Spacer(Modifier.width(3.dp))
+                                ImageButton("log_close", "×", Modifier.size(37.dp)) { onDismiss() }
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                            Box(Modifier.fillMaxWidth().height(120.dp)) {
+                                PixelAsset("log_camp", Modifier.fillMaxSize(), ContentScale.Crop)
+                                Box(Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.57f).height(74.dp)) {
+                                    PixelAsset("log_bubble", Modifier.fillMaxSize(), ContentScale.FillBounds)
+                                    PixelText(
+                                        if (done.isEmpty()) "이날은 아직\n완료한 미션이 없어요."
+                                        else "이날 완료한 미션은\n${done.size}개예요!",
+                                        15, Modifier.align(Alignment.Center)
                                     )
-
-                                    CalendarDateCell(
-                                        date = date,
-                                        record = recordMap[date],
-                                        isToday = date == today,
-                                        hasMemo = number in memoDays,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            selectedDate = date
+                                }
+                            }
+                            Box(Modifier.fillMaxWidth().heightIn(min = 94.dp)) {
+                                PixelAsset("log_card", Modifier.matchParentSize(), ContentScale.FillBounds)
+                                Column(Modifier.fillMaxWidth().padding(13.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        PixelAsset("log_clipboard", Modifier.size(27.dp))
+                                        Spacer(Modifier.width(7.dp))
+                                        Text("이날 수행한 미션", color = Ink, fontWeight = FontWeight.Black, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                                        PixelText("${done.size}개", 16)
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    if (done.isEmpty()) {
+                                        Text("완료한 미션이 없습니다.", color = MutedInk, fontSize = 14.sp)
+                                    } else {
+                                        done.forEach { mission ->
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                PixelAsset("log_check", Modifier.size(18.dp))
+                                                Spacer(Modifier.width(7.dp))
+                                                Text(mission.title, color = MutedInk, fontSize = 14.sp)
+                                            }
                                         }
-                                    )
-                                } else {
-                                    Spacer(
-                                        Modifier
-                                            .weight(1f)
-                                            .height(51.dp)
-                                    )
+                                    }
+                                }
+                            }
+                            Box(Modifier.fillMaxWidth().height(58.dp)) {
+                                PixelAsset("log_reward", Modifier.fillMaxSize(), ContentScale.FillBounds)
+                                Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    PixelAsset("log_pouch", Modifier.size(34.dp))
+                                    Spacer(Modifier.width(7.dp))
+                                    Text("획득한 보상", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Ink, fontWeight = FontWeight.Black)
+                                    PixelAsset("log_leaf", Modifier.size(25.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    PixelText("+${record?.earnedLeaves ?: 0}", 17)
+                                }
+                            }
+                            Box(Modifier.fillMaxWidth().heightIn(min = 156.dp)) {
+                                PixelAsset("log_card", Modifier.matchParentSize(), ContentScale.FillBounds)
+                                Column(Modifier.fillMaxWidth().padding(13.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        PixelAsset("log_pencil", Modifier.size(25.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("오늘의 한 줄 기록", fontSize = 17.sp, color = Ink, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
+                                        Text("선택 사항", fontSize = 12.sp, color = MutedInk)
+                                    }
+                                    Spacer(Modifier.height(12.dp))
+                                    if (editing) {
+                                        Box(Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
+                                            PixelAsset("log_input", Modifier.matchParentSize(), ContentScale.FillBounds)
+                                            BasicTextField(
+                                                value = draft,
+                                                onValueChange = { if (it.length <= 250) draft = it },
+                                                textStyle = TextStyle(fontSize = 14.sp, color = Ink),
+                                                modifier = Modifier.fillMaxWidth().padding(9.dp),
+                                                decorationBox = { inner ->
+                                                    Box {
+                                                        if (draft.isEmpty()) Text("디지털 기기 대신 무엇을 했나요?", fontSize = 13.sp, color = MutedInk)
+                                                        inner()
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    } else {
+                                        Text(memo.ifBlank { "디지털 기기 대신 무엇을 했나요?" }, fontSize = 14.sp, color = MutedInk)
+                                    }
+                                    Spacer(Modifier.height(12.dp))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        ImageButton(if (editing) "log_cancel" else "log_back", if (editing) "취소" else "달력으로", Modifier.width(118.dp).height(39.dp)) {
+                                            if (editing) { draft = memo; editing = false } else onDismiss()
+                                        }
+                                        ImageButton(if (editing) "log_save" else if (memo.isBlank()) "log_write" else "log_edit", if (editing) "저장" else if (memo.isBlank()) "기록 남기기" else "기록 수정", Modifier.width(132.dp).height(39.dp)) {
+                                            if (editing) { onSave(draft); editing = false } else editing = true
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-
-                    Spacer(Modifier.height(11.dp))
-
-                    Text(
-                        text = "✓ 미션 완료     ✎ 개인 기록",
-                        fontSize = 12.sp,
-                        color = Color(0xFF658E45)
-                    )
                 }
+                RecordTitle(Modifier.align(Alignment.TopCenter))
             }
-        }
-
-        // 날짜 클릭 시 상세 팝업
-        selectedDate?.let { date ->
-
-            val savedMemo = remember(
-                date,
-                memoVersion
-            ) {
-                memoStore.get(date)
-            }
-
-            DailyRecordDialog(
-                date = date,
-                record = recordMap[date],
-                character = character,
-                savedMemo = savedMemo,
-                onClose = {
-                    selectedDate = null
-                },
-                onMoveDate = { amount ->
-                    selectedDate = date.moveDays(amount)
-                },
-                onSaveMemo = { newMemo ->
-                    memoStore.save(date, newMemo)
-                    memoVersion++
-                }
-            )
         }
     }
 }
 
-// -----------------------------
-// 7. 달력 날짜 칸
-// -----------------------------
 
 @Composable
-private fun CalendarDateCell(
-    date: RecordDate,
-    record: DailyRecord?,
-    isToday: Boolean,
-    hasMemo: Boolean,
-    modifier: Modifier,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = modifier
-            .height(51.dp)
-            .padding(1.dp)
-            .clip(RoundedCornerShape(7.dp))
-            .background(
-                if (isToday) SoftGreen
-                else LightCream
-            )
-            .border(
-                if (isToday) 1.5.dp else 0.5.dp,
-                if (isToday) Green
-                else Color(0xFFE0C3A5),
-                RoundedCornerShape(7.dp)
-            )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            val dayOfWeek = Calendar.getInstance().apply {
-                clear()
-                set(date.year, date.month - 1, date.day)
-            }.get(Calendar.DAY_OF_WEEK)
+private fun RecordTitle(modifier: Modifier) {
+    val title = if (assetId("btn_activity_log") != 0) "btn_activity_log" else "log_header"
+    PixelAsset(title, modifier.width(198.dp).aspectRatio(198f / 52f), ContentScale.FillBounds) {
+        PixelText("활동 일지", 22)
+    }
+}
 
-            Text(
-                text = date.day.toString(),
-                fontSize = 14.sp,
-                fontWeight = if (isToday) {
-                    FontWeight.Black
-                } else {
-                    FontWeight.Medium
-                },
-                color = when (dayOfWeek) {
-                    Calendar.SUNDAY ->
-                        Color(0xFFCF7967)
-                    Calendar.SATURDAY ->
-                        Color(0xFF7796CD)
-                    else -> Brown
-                }
-            )
-
+@Composable
+private fun RecordLegend() {
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        PixelAsset("log_summary", Modifier.matchParentSize(), ContentScale.FillBounds)
+        val available = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val font = if (available >= 284.dp) 15 else 14
+        val entries = listOf("log_check" to "미션 완료", "log_pencil" to "한 줄 기록", "log_today" to "오늘")
+        if (available >= 254.dp) {
             Row(
-                horizontalArrangement =
-                    Arrangement.spacedBy(2.dp),
+                Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (record?.allCompleted == true) {
-                    Text(
-                        text = "✓",
-                        fontSize = 15.sp,
-                        color = Color(0xFF4E962B),
-                        fontWeight = FontWeight.Black
-                    )
-                }
-
-                if (hasMemo) {
-                    Text(
-                        text = "✎",
-                        fontSize = 14.sp,
-                        color = Color(0xFFAD783E),
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-    }
-}
-
-// -----------------------------
-// 8. 날짜별 상세 팝업
-// -----------------------------
-
-@Composable
-private fun DailyRecordDialog(
-    date: RecordDate,
-    record: DailyRecord?,
-    character: String,
-    savedMemo: String,
-    onClose: () -> Unit,
-    onMoveDate: (Int) -> Unit,
-    onSaveMemo: (String) -> Unit
-) {
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false
-        )
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            RecordPanel(
-                modifier = Modifier
-                    .fillMaxWidth(0.91f)
-                    .widthIn(max = 390.dp)
-                    .heightIn(
-                        max = (maxHeight - 70.dp)
-                            .coerceAtLeast(150.dp)
-                    )
-                    .verticalScroll(rememberScrollState())
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement =
-                        Arrangement.SpaceBetween
-                ) {
-                    RecordSmallButton("‹") {
-                        onMoveDate(-1)
-                    }
-
-                    Text(
-                        text = date.koreanLabel(),
-                        fontSize = 15.sp,
-                        color = Brown,
-                        fontWeight = FontWeight.Black
-                    )
-
-                    RecordSmallButton("›") {
-                        onMoveDate(1)
-                    }
-
-                    RecordSmallButton("×") {
-                        onClose()
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                // 캐릭터와 메시지
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(112.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFFB3E5A0))
-                ) {
-                    val bannerId =
-                        recordDrawableId("record_header")
-
-                    Image(
-                        painter = painterResource(
-                            if (bannerId != 0) {
-                                bannerId
-                            } else {
-                                R.drawable.village_background
-                            }
-                        ),
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RecordAsset(
-                            name = if (character == "girl") {
-                                "character_girl"
-                            } else {
-                                "character_boy"
-                            },
-                            fallback = "🧑‍🌾",
-                            modifier = Modifier.size(74.dp)
-                        )
-
-                        Spacer(Modifier.width(6.dp))
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(LightCream)
-                                .border(
-                                    2.dp,
-                                    Brown,
-                                    RoundedCornerShape(14.dp)
-                                )
-                                .padding(9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = when {
-                                    record == null ->
-                                        "이 날은 아직\n미션 기록이 없어요!"
-                                    record.allCompleted ->
-                                        "오늘의 미션을\n모두 완료했어요!"
-                                    else ->
-                                        "이 날 수행한\n미션을 확인해요!"
-                                },
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
-                                color = Brown,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                // 미션 목록
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(LightCream)
-                        .border(
-                            2.dp,
-                            Color(0xFFC89164),
-                            RoundedCornerShape(14.dp)
-                        )
-                        .padding(11.dp)
-                ) {
-                    Column {
-                        Text(
-                            text = "오늘 수행한 미션",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Brown
-                        )
-
-                        Spacer(Modifier.height(9.dp))
-
-                        if (
-                            record == null ||
-                            record.missions.isEmpty()
-                        ) {
-                            Text(
-                                text = "저장된 미션 기록이 없습니다.",
-                                fontSize = 13.sp,
-                                color = Color(0xFF98765F)
-                            )
-                        } else {
-                            record.missions.forEach { mission ->
-                                RecordMissionRow(mission)
-                                Spacer(Modifier.height(5.dp))
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(11.dp))
-
-                // 획득 보상
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(SoftGreen)
-                        .border(
-                            2.dp,
-                            Color(0xFFB5BC69),
-                            RoundedCornerShape(14.dp)
-                        )
-                        .padding(11.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RecordAsset(
-                        name = "record_reward",
-                        fallback = "💰",
-                        modifier = Modifier.size(40.dp)
-                    )
-
-                    Spacer(Modifier.width(8.dp))
-
-                    Text(
-                        text = "획득한 보상",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Brown,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    RecordAsset(
-                        name = "record_leaf",
-                        fallback = "🍃",
-                        modifier = Modifier.size(25.dp)
-                    )
-
-                    Text(
-                        text = "+${record?.earnedLeaves ?: 0}",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Brown
-                    )
-                }
-
-                Spacer(Modifier.height(15.dp))
-
-                // 새로 추가한 개인 메모
-                DailyMemoSection(
-                    date = date,
-                    savedMemo = savedMemo,
-                    onSave = onSaveMemo
-                )
-            }
-        }
-    }
-}
-
-// -----------------------------
-// 9. 오늘의 한 줄 기록
-// -----------------------------
-
-@Composable
-private fun DailyMemoSection(
-    date: RecordDate,
-    savedMemo: String,
-    onSave: (String) -> Unit
-) {
-    var isEditing by remember(date) {
-        mutableStateOf(false)
-    }
-
-    var draft by remember(date, savedMemo) {
-        mutableStateOf(savedMemo)
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(15.dp))
-            .background(Color(0xFFFFF0DB))
-            .border(
-                2.dp,
-                Color(0xFFC89164),
-                RoundedCornerShape(15.dp)
-            )
-            .padding(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "✎ 오늘의 한 줄 기록",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Black,
-                color = Brown,
-                modifier = Modifier.weight(1f)
-            )
-
-            Text(
-                text = "선택 사항",
-                fontSize = 11.sp,
-                color = Color(0xFFAC8C6F)
-            )
-        }
-
-        Spacer(Modifier.height(7.dp))
-
-        Text(
-            text = "오늘 디지털 기기 대신 무엇을 했나요?",
-            fontSize = 13.sp,
-            color = Color(0xFF98765F),
-            lineHeight = 19.sp
-        )
-
-        Spacer(Modifier.height(10.dp))
-
-        when {
-            // 메모가 없을 때
-            savedMemo.isBlank() && !isEditing -> {
-                RecordActionButton(
-                    label = "+ 오늘의 기록 남기기",
-                    onClick = {
-                        draft = ""
-                        isEditing = true
-                    }
-                )
-            }
-
-            // 저장된 메모를 보는 상태
-            !isEditing -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(LightCream)
-                        .border(
-                            1.dp,
-                            Color(0xFFE2C4A8),
-                            RoundedCornerShape(10.dp)
-                        )
-                        .padding(12.dp)
-                ) {
-                    Text(
-                        text = savedMemo,
-                        fontSize = 14.sp,
-                        lineHeight = 21.sp,
-                        color = Brown
-                    )
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    RecordActionButton(
-                        label = "수정하기",
-                        onClick = {
-                            draft = savedMemo
-                            isEditing = true
-                        }
-                    )
-                }
-            }
-
-            // 메모 작성 또는 수정 상태
-            else -> {
-                BasicTextField(
-                    value = draft,
-                    onValueChange = { text ->
-                        if (text.length <= 300) {
-                            draft = text
-                        }
-                    },
-                    textStyle = TextStyle(
-                        fontSize = 14.sp,
-                        lineHeight = 21.sp,
-                        color = Brown
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 100.dp),
-                    decorationBox = { innerTextField ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(LightCream)
-                                .border(
-                                    1.5.dp,
-                                    Color(0xFFD9B08B),
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .padding(12.dp)
-                        ) {
-                            if (draft.isEmpty()) {
-                                Text(
-                                    text = "오늘의 하루를 자유롭게 기록해 보세요.",
-                                    fontSize = 13.sp,
-                                    lineHeight = 19.sp,
-                                    color = Color(0xFFB3A08F)
-                                )
-                            }
-
-                            innerTextField()
-                        }
-                    }
-                )
-
-                Spacer(Modifier.height(5.dp))
-
-                Text(
-                    text = "${draft.length} / 300",
-                    fontSize = 11.sp,
-                    color = Color(0xFFAC8C6F),
-                    modifier = Modifier.align(
-                        Alignment.End
-                    )
-                )
-
-                Spacer(Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement =
-                        Arrangement.spacedBy(8.dp, Alignment.End)
-                ) {
-                    RecordActionButton(
-                        label = "취소",
-                        onClick = {
-                            draft = savedMemo
-                            isEditing = false
-                        }
-                    )
-
-                    RecordActionButton(
-                        label = "기록 저장",
-                        enabled = draft.isNotBlank(),
-                        onClick = {
-                            onSave(draft.trim())
-                            isEditing = false
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-// -----------------------------
-// 10. 개별 미션 행
-// -----------------------------
-
-@Composable
-private fun RecordMissionRow(
-    mission: MissionRecord
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFFFFE7CF))
-            .border(
-                1.dp,
-                Color(0xFFD7A47B),
-                RoundedCornerShape(8.dp)
-            )
-            .padding(
-                horizontal = 7.dp,
-                vertical = 6.dp
-            ),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        RecordAsset(
-            name = mission.iconName,
-            fallback = mission.fallbackIcon,
-            modifier = Modifier.size(26.dp)
-        )
-
-        Spacer(Modifier.width(8.dp))
-
-        Text(
-            text = mission.title,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = Brown,
-            modifier = Modifier.weight(1f)
-        )
-
-        if (mission.completed) {
-            val checkId =
-                recordDrawableId("record_check")
-
-            if (checkId != 0) {
-                Image(
-                    painter = painterResource(checkId),
-                    contentDescription = "완료",
-                    modifier = Modifier.size(25.dp)
-                )
-            } else {
-                Text(
-                    text = "✓",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Black,
-                    color = Color(0xFF4D972A)
-                )
+                entries.forEach { (icon, label) -> RecordLegendItem(icon, label, font) }
             }
         } else {
-            Text(
-                text = "○",
-                fontSize = 19.sp,
-                color = Color(0xFFB5A28E)
-            )
+            Column(
+                Modifier.padding(vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                entries.forEach { (icon, label) -> RecordLegendItem(icon, label, font) }
+            }
         }
     }
 }
+
+@Composable
+private fun RecordLegendItem(icon: String, label: String, font: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        PixelAsset(icon, Modifier.size(if (icon == "log_today") 18.dp else 20.dp))
+        PixelText(label, font)
+    }
+}
+

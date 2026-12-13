@@ -88,12 +88,12 @@ data class ShopOwnership(
      */
     fun shownIn(region: Int): List<ShopItem> =
         VillageKind.entries.flatMap { ShopCatalog.villageItems(it) }.filter { isInUse(region, it) } +
-            ShopCatalog.itemsFor(ShopTab.Resident).filter { isOwned(region, it) }
+                ShopCatalog.itemsFor(ShopTab.Resident).filter { isOwned(region, it) }
 
     /** Turns the ownership into one line of text for saving. Read it back with [decode]. */
     fun encode(): String =
         owned.sorted().joinToString(",") + "|" +
-            inUse.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
+                inUse.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
 
     companion object {
         private const val ALL = "all"
@@ -130,15 +130,15 @@ data class ShopOwnership(
         private const val PREFS = "shop_ownership"
         private const val KEY = "ownership"
 
-        /** Loads the saved ownership on this device. */
+        /** Loads from shared village transactions, falling back to older shop data. */
         fun load(context: Context): ShopOwnership =
-            decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
+            com.team.digitaldetox.feature.world.VillageStore(context).loadOwnership()
 
-        /** Saves [ownership] on this device so it stays after the app is closed. */
+        /** Saves equipping/use changes under the same village transaction lock. */
         fun save(context: Context, ownership: ShopOwnership) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString(KEY, ownership.encode())
-                .apply()
+            check(com.team.digitaldetox.feature.world.VillageStore(context).saveOwnership(ownership)) {
+                "상점 소유 정보 저장에 실패했습니다."
+            }
         }
     }
 }

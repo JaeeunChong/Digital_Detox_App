@@ -103,6 +103,20 @@ interface ActivityClock {
  *
  * 다른 파트와 연결할 자리(취침 시간, 허용 앱, 미션 결과)는 생성자에서 받습니다. 기본값은 B 안에서만 동작합니다.
  */
+/** Keeps ActivityController testable without an Android Context. */
+interface FocusSessionPolicy {
+    fun houseActive(): Boolean
+    fun tryStartMission(action: () -> Unit): Boolean
+}
+
+object AllowAllFocusSessions : FocusSessionPolicy {
+    override fun houseActive() = false
+    override fun tryStartMission(action: () -> Unit): Boolean {
+        action()
+        return true
+    }
+}
+
 class ActivityController(
     private val repository: MissionRepository,
     private val generator: MissionGenerator,
@@ -116,7 +130,8 @@ class ActivityController(
     private val allowedApps: AllowedAppsSource = DefaultAllowedApps,
     private val resultListener: MissionResultListener = NoOpMissionResultListener,
     val policy: RewardPolicy = RewardPolicy.DEFAULT,
-    random: Random = Random.Default
+    random: Random = Random.Default,
+    private val focusSessionPolicy: FocusSessionPolicy = AllowAllFocusSessions
 ) {
     private val calculator = RewardCalculator(policy, random)
 
@@ -180,6 +195,7 @@ class ActivityController(
     // ---------- 미션 목록 ----------
 
     fun drawRandomMission(): ActivityUiState {
+        if (focusSessionPolicy.houseActive()) return state(notice = "디톡스가 진행 중이에요. 종료한 뒤 미션을 선택해 주세요.")
         val limit = if (sleepUnlocked) null else sleepWindow()
         val mission = generator.randomMission(clock.nowTime(), limit)
         return if (mission == null) {
@@ -191,6 +207,7 @@ class ActivityController(
     }
 
     fun addCustomMission(title: String, category: ActivityCategory, targetMinutes: Int): ActivityUiState {
+        if (focusSessionPolicy.houseActive()) return state(notice = "디톡스가 진행 중이에요. 종료한 뒤 미션을 만들어 주세요.")
         customMissionProblem(title, targetMinutes)?.let { return state(notice = it) }
         repository.addCustomMission(title, category, targetMinutes)
         return state()
@@ -206,6 +223,7 @@ class ActivityController(
         category: ActivityCategory,
         targetMinutes: Int
     ): ActivityUiState {
+        if (focusSessionPolicy.houseActive()) return state(notice = "디톡스가 진행 중이에요. 종료한 뒤 미션을 수정해 주세요.")
         customMissionProblem(title, targetMinutes)?.let { return state(notice = it) }
         if ((page as? ActivityPage.Running)?.mission?.id == id) {
             return state(notice = "진행 중인 미션은 수정할 수 없어요.")
@@ -225,6 +243,7 @@ class ActivityController(
     }
 
     fun removeCustomMission(id: String): ActivityUiState {
+        if (focusSessionPolicy.houseActive()) return state(notice = "디톡스가 진행 중이에요. 종료한 뒤 미션을 삭제해 주세요.")
         repository.removeCustomMission(id)
         return state()
     }
@@ -233,6 +252,7 @@ class ActivityController(
 
     /** 걸음 목표를 채웠으면 경험치·재화를 받고 결과 창을 보여줍니다. 하루 한 번. */
     fun claimStepReward(): ActivityUiState {
+        if (focusSessionPolicy.houseActive()) return state(notice = "디톡스 진행 중에는 걸음 보상을 받을 수 없어요. 종료 후 받아 주세요.")
         val today = clock.today()
         if (repository.stepRewardClaimedOn(today)) return state(notice = "오늘 걸음 보상은 이미 받았어요.")
         if (stepSource.todaySteps() < policy.stepGoal) {
@@ -267,6 +287,7 @@ class ActivityController(
      * 미션이 수면 시간과 겹치면 바로 열지 않고 확인 창([ActivityUiState.pendingSleepOverlap])을 띄웁니다.
      */
     fun startMission(mission: Mission, ignoreSleepOverlap: Boolean = false): ActivityUiState {
+        if (focusSessionPolicy.houseActive()) return state(notice = "디톡스를 종료해야 미션을 시작할 수 있어요.")
         if (isRunning) return state(notice = "이미 진행 중인 미션이 있어요.")
         val now = clock.nowTime()
         val window = sleepWindow()
@@ -278,7 +299,9 @@ class ActivityController(
             return state()
         }
         pendingSleepOverlap = null
-        setRunning(ActivityPage.Running(mission))
+        if (!focusSessionPolicy.tryStartMission { setRunning(ActivityPage.Running(mission)) }) {
+            return state(notice = "디톡스를 종료해야 미션을 시작할 수 있어요.")
+        }
         return state()
     }
 
@@ -299,12 +322,12 @@ class ActivityController(
     fun resumeTimer(): ActivityUiState {
         val running = page as? ActivityPage.Running ?: return state()
         if (!running.isTicking) {
-            setRunning(
-                running.copy(
-                    resumedAtElapsedMillis = clock.elapsedRealtimeMillis(),
-                    appCheckedUntilMillis = clock.currentTimeMillis()
-                )
-            )
+            if (!focusSessionPolicy.tryStartMission {
+                    setRunning(running.copy(
+                        resumedAtElapsedMillis = clock.elapsedRealtimeMillis(),
+                        appCheckedUntilMillis = clock.currentTimeMillis()
+                    ))
+                }) return state(notice = "디톡스가 진행 중이라 미션을 재개할 수 없어요.")
         }
         return state()
     }

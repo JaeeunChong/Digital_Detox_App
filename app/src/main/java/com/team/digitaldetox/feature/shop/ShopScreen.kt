@@ -93,9 +93,14 @@ fun ShopScreen(onBack: () -> Unit) {
             onClose = onBack,
             region = 1,
             leaves = leaves,
-            onSpend = { price ->
-                village.progress.spendLeaves(price)?.let { village = village.copy(progress = it) }
-                store.save(village)
+            onSpend = { /* purchase is committed atomically in onPurchase */ },
+            onPurchase = { item, region, slots ->
+                val result = store.purchase(region, item, slots)
+                if (result is ShopOwnership.BuyResult.Bought) {
+                    village = store.load() ?: village
+                    ownership = result.ownership
+                }
+                result
             },
             ownership = ownership,
             onOwnershipChange = { ownership = it },
@@ -152,7 +157,8 @@ fun ShopWindow(
     giftLand: Int = region,
     onGiftsChange: (GiftStorage) -> Unit = {},
     tabs: List<ShopTab> = ShopTab.entries,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPurchase: ((ShopItem, Int, Int) -> ShopOwnership.BuyResult)? = null
 ) {
     val context = LocalContext.current
     var chosenTab by rememberSaveable { mutableStateOf(ShopTab.Village) }
@@ -244,10 +250,19 @@ fun ShopWindow(
                     },
                     px = px,
                     onBuy = {
-                        val result = ownership.buy(region, item, leaves, residentSlots)
-                        if (result is ShopOwnership.BuyResult.Bought) {
-                            change(result.ownership)
-                            onSpend(item.price)
+                        if (onPurchase != null) {
+                            // Currency and item ownership are committed together by VillageStore.
+                            val result = onPurchase(item, region, residentSlots)
+                            if (result is ShopOwnership.BuyResult.Bought) {
+                                onOwnershipChange(result.ownership)
+                            }
+                        } else {
+                            // Compatibility path for external ShopWindow callers.
+                            val result = ownership.buy(region, item, leaves, residentSlots)
+                            if (result is ShopOwnership.BuyResult.Bought) {
+                                change(result.ownership)
+                                onSpend(item.price)
+                            }
                         }
                         asking = null
                     },
@@ -515,12 +530,21 @@ private fun ShopItemSlot(item: ShopItem, state: SlotState, px: (Float) -> Dp) {
 @Composable
 private fun StorageTab(px: (Float) -> Dp, land: Int, onGiftsChange: (GiftStorage) -> Unit) {
     val context = LocalContext.current
-    var storage by remember { mutableStateOf(GiftStorage.load(context)) }
+    val store = remember(context) { VillageStore(context) }
+    var storage by remember(context) { mutableStateOf(store.loadGiftStorage()) }
     var opened by remember { mutableStateOf<GiftItem?>(null) }
-    val keep = { next: GiftStorage ->
-        storage = next
-        GiftStorage.save(context, next)
-        onGiftsChange(next)
+    // Apply each operation to the latest persisted storage. Never save a stale UI snapshot.
+    val keep: ((GiftStorage) -> GiftStorage?) -> Boolean = { change ->
+        val updated = store.updateGiftStorage(change)
+        if (updated != null) {
+            storage = updated
+            onGiftsChange(updated)
+        } else {
+            // Another writer might have added boxes while this tab was open.
+            storage = store.loadGiftStorage()
+            onGiftsChange(storage)
+        }
+        updated != null
     }
     val placed = storage.placedOn(land)
     // The gift chosen with 놓기, waiting for the player to pick one of the free places.
@@ -556,10 +580,20 @@ private fun StorageTab(px: (Float) -> Dp, land: Int, onGiftsChange: (GiftStorage
                 region = storage.boxes[index],
                 px = px,
                 onOpen = {
-                    val (next, item) = storage.openBox(index)
-                    storage = next
-                    opened = item
-                    GiftStorage.save(context, next)
+                    // Resolve by the displayed box region against the latest saved list.
+                    // Otherwise a new gift could shift the indexes of the visible boxes.
+                    val displayedRegion = storage.boxes.getOrNull(index)
+                    var drawnItem: GiftItem? = null
+                    if (displayedRegion != null && keep { latest ->
+                            val currentIndex = latest.boxes.indexOfFirst { it == displayedRegion }
+                            if (currentIndex < 0) null else {
+                                val (next, item) = latest.openBox(currentIndex)
+                                drawnItem = item
+                                next
+                            }
+                        }) {
+                        opened = drawnItem
+                    }
                 }
             )
         }
@@ -575,12 +609,17 @@ private fun StorageTab(px: (Float) -> Dp, land: Int, onGiftsChange: (GiftStorage
                 repeat(GiftStorage.PLACES) { place ->
                     GiftPlaceCell(
                         placed[place], place, px,
-                        onTakeBack = { keep(storage.takeBack(land, place)) },
+                        onTakeBack = {
+                            keep { latest ->
+                                latest.takeBack(land, place).takeIf { it != latest }
+                            }
+                        },
                         // A free place takes the chosen gift.
                         onPutHere = choosing?.let { gift ->
                             {
-                                storage.place(land, gift, place)?.let(keep)
-                                choosing = null
+                                if (keep { latest -> latest.place(land, gift, place) }) {
+                                    choosing = null
+                                }
                             }
                         }
                     )

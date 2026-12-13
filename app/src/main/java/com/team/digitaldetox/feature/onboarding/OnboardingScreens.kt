@@ -689,8 +689,15 @@ private val appOptions = listOf(
 
 @Composable
 fun AllowedAppsScreen(onNext: () -> Unit) {
+    val context = LocalContext.current
+    val allowedPrefs = remember(context) {
+        context.applicationContext.getSharedPreferences("offon_allowed_apps", android.content.Context.MODE_PRIVATE)
+    }
+    // 선택한 앱이 없는 경우도 유효하므로, 키가 없는 최초 실행일 때만 기본값을 사용합니다.
     var selected by rememberSaveable {
-        mutableStateOf("calendar,memo,file")
+        mutableStateOf(
+            allowedPrefs.getString("selected_keys", null) ?: "calendar,memo,file"
+        )
     }
 
     OnboardingScaffold(stage = 2) {
@@ -800,7 +807,15 @@ fun AllowedAppsScreen(onNext: () -> Unit) {
         }
 
         Spacer(Modifier.weight(1f))
-        NextImageButton(onClick = onNext)
+        NextImageButton(onClick = {
+            // 화면 이동 전에 선택 내용을 저장합니다. 아무 앱도 선택하지 않은 경우 빈 문자열을 저장합니다.
+            val validKeys = appOptions.map { it.key }.toSet()
+            val keys = selected.split(",").filter { it in validKeys }.distinct()
+            val saved = allowedPrefs.edit()
+                .putString("selected_keys", keys.joinToString(","))
+                .commit()
+            if (saved) onNext()
+        })
     }
 }
 
