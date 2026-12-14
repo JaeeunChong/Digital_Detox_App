@@ -169,6 +169,17 @@ class HouseDetoxTimerState(context: Context) {
     )
         private set
 
+    // A house timer is global, but its status badge belongs only to its starting land.
+    // Old active sessions have no origin key, so use the home land as a safe display default.
+    var originLandIndex by mutableIntStateOf(preferences.getInt("origin_land_index_v1", 0).coerceAtLeast(0))
+        private set
+    private var requestedLandIndex = 0
+
+    /** Called when a house is tapped. Does not change the origin of an active session. */
+    fun prepareForLand(index: Int) {
+        if (!sessionActive) requestedLandIndex = index.coerceAtLeast(0)
+    }
+
     var pauseRemainingMillis by mutableLongStateOf(MaxPauseMillis)
         private set
     var info by mutableStateOf("")
@@ -266,6 +277,7 @@ class HouseDetoxTimerState(context: Context) {
             .putBoolean("running", isRunning)
             .putBoolean("paused", isPaused)
             .putBoolean("active", sessionActive)
+            .putInt("origin_land_index_v1", originLandIndex)
             .putLong("reward_serial", rewardSerial)
             .putString("pending_eligible_credits_v1", pendingEligibleCredits.joinToString(";") {
                 "${it.id}|${it.focused}|${it.endedAt}"
@@ -328,6 +340,8 @@ class HouseDetoxTimerState(context: Context) {
                     return
                 }
             } else {
+                // Capture the starting house once. Resuming a paused session never moves it.
+                originLandIndex = requestedLandIndex
                 remainingMillis = selectedMillis
                 accumulatedPauseMillis = 0L
             }
@@ -405,6 +419,8 @@ class HouseDetoxTimerState(context: Context) {
         isRunning = false
         isPaused = false
         sessionActive = false
+        originLandIndex = 0
+        requestedLandIndex = 0
         selectedMillis = 0L
         remainingMillis = 0L
         finishAtMillis = 0L

@@ -6,8 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
@@ -29,6 +27,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.team.digitaldetox.feature.activity.ActivityDependencies
+import com.team.digitaldetox.feature.activity.data.StepSensorStatus
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,143 +68,60 @@ fun PedometerScreen(
 ) {
     val context = LocalContext.current
 
-    val sensorManager = remember(context) {
-        context.getSystemService(
-            Context.SENSOR_SERVICE
-        ) as SensorManager
+    // Same source as the mission's STEPS goal: one persisted daily counter.
+    val sharedSensor = remember(context) { ActivityDependencies.get(context).stepSensor }
+    val stepSensor = remember(context) {
+        (context.getSystemService(Context.SENSOR_SERVICE) as SensorManager)
+            .getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+    }
+    var permissionGranted by remember { mutableStateOf(hasActivityPermission(context)) }
+    var permissionRequested by rememberSaveable { mutableStateOf(false) }
+    var steps by remember { mutableIntStateOf(sharedSensor.todaySteps()) }
+    var sensorListening by remember { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        permissionRequested = true
+        permissionGranted = granted
+        if (granted) sharedSensor.start()
+        steps = sharedSensor.todaySteps()
     }
 
-    val stepSensor = remember(sensorManager) {
-        sensorManager.getDefaultSensor(
-            Sensor.TYPE_STEP_COUNTER
-        )
-    }
-
-    var permissionGranted by remember {
-        mutableStateOf(hasActivityPermission(context))
-    }
-
-    var permissionRequested by rememberSaveable {
-        mutableStateOf(false)
-    }
-
-    // 센서 최초 수신값을 시작점으로 사용
-    var baseline by remember {
-        mutableStateOf<Float?>(null)
-    }
-
-    var steps by remember {
-        mutableIntStateOf(0)
-    }
-
-    var sensorListening by remember {
-        mutableStateOf(false)
-    }
-
-    // Android 시스템 권한 요청
-    val permissionLauncher =
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.RequestPermission()
-        ) { granted ->
-            permissionRequested = true
-            permissionGranted = granted
-        }
-
-    // 휴대폰 앱 설정에서 돌아오면 권한 상태 갱신
-    val settingsLauncher =
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.StartActivityForResult()
-        ) {
-            permissionGranted =
-                hasActivityPermission(context)
-        }
-
-    // 권한이 있으면 걸음 센서 연결
-    DisposableEffect(
-        permissionGranted,
-        stepSensor,
-        sensorManager
+    val settingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
     ) {
-        if (!permissionGranted || stepSensor == null) {
+        permissionGranted = hasActivityPermission(context)
+        if (permissionGranted) sharedSensor.start()
+        steps = sharedSensor.todaySteps()
+    }
+
+    DisposableEffect(sharedSensor, permissionGranted) {
+        if (permissionGranted) sharedSensor.start()
+        sensorListening = sharedSensor.status == StepSensorStatus.COUNTING
+        onDispose {
+            sharedSensor.stop()
             sensorListening = false
+        }
+    }
 
-            onDispose { }
-        } else {
-            val listener = object : SensorEventListener {
-
-                override fun onSensorChanged(
-                    event: SensorEvent
-                ) {
-                    if (
-                        event.sensor.type !=
-                        Sensor.TYPE_STEP_COUNTER
-                    ) {
-                        return
-                    }
-
-                    val currentValue = event.values[0]
-                    val startValue = baseline
-
-                    if (
-                        startValue == null ||
-                        currentValue < startValue
-                    ) {
-                        // 처음 측정했거나 휴대폰 재부팅 후
-                        baseline = currentValue
-                        steps = 0
-                    } else {
-                        steps = (
-                                currentValue - startValue
-                                ).toInt().coerceAtLeast(0)
-                    }
-                }
-
-                override fun onAccuracyChanged(
-                    sensor: Sensor?,
-                    accuracy: Int
-                ) {
-                    // 별도 처리 없음
-                }
-            }
-
-            val registered = try {
-                sensorManager.registerListener(
-                    listener,
-                    stepSensor,
-                    SensorManager.SENSOR_DELAY_NORMAL
-                )
-            } catch (_: SecurityException) {
-                false
-            }
-
-            sensorListening = registered
-
-            onDispose {
-                if (registered) {
-                    sensorManager.unregisterListener(
-                        listener
-                    )
-                }
-                sensorListening = false
-            }
+    // Re-read the shared daily count; this also naturally handles the day rollover.
+    LaunchedEffect(sharedSensor, permissionGranted) {
+        while (true) {
+            steps = sharedSensor.todaySteps()
+            delay(1_000L)
         }
     }
 
     val goal = 1000
-    val progress = (
-            steps.toFloat() / goal
-            ).coerceIn(0f, 1f)
-
+    val progress = (steps.toFloat() / goal).coerceIn(0f, 1f)
     val status = when {
         stepSensor == null -> "센서 미지원"
         !permissionGranted -> "권한 필요"
         !sensorListening -> "센서 연결 확인"
-        baseline == null -> "센서 대기 중"
         else -> "측정 중"
     }
-
-    val isReady =
-        stepSensor != null && permissionGranted
+    val isReady = stepSensor != null && permissionGranted
 
     Box(
         modifier = Modifier.fillMaxSize()
@@ -366,7 +284,7 @@ fun PedometerScreen(
                 Spacer(Modifier.height(6.dp))
 
                 Text(
-                    text = "현재 테스트 화면에서 측정한 걸음 수",
+                    text = "미션과 공유하는 오늘의 누적 걸음 수",
                     fontSize = 12.sp,
                     color = Color(0xFF987E67),
                     textAlign = TextAlign.Center
@@ -606,7 +524,7 @@ fun PedometerScreen(
 
             // 안내 문구
             Text(
-                text = "이 화면은 개발용 테스트입니다.\n앱을 다시 열면 테스트 걸음 수는 초기화될 수 있어요.\n하루 전체 걸음 수 기록은 추후 B 미션과 연동할 예정입니다.",
+                text = "오늘 걸음 수는 미션과 동일한 저장소를 사용합니다.\n앱을 다시 열어도 오늘 기록이 유지됩니다.\n앱을 처음 실행하기 전 걸음은 포함되지 않을 수 있습니다.",
                 fontSize = 11.sp,
                 lineHeight = 17.sp,
                 color = Brown,

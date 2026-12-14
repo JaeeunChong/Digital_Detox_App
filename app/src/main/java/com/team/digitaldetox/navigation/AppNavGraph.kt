@@ -47,8 +47,18 @@ fun AppNavGraph() {
     val navController = rememberNavController()
     val context = LocalContext.current
 
-    var nickname by rememberSaveable { mutableStateOf("") }
-    var character by rememberSaveable { mutableStateOf("boy") }
+    // Keep the existing onboarding route for demonstrations, but restore the last saved profile.
+    val profilePreferences = remember(context) {
+        context.applicationContext.getSharedPreferences("offon_user_profile", android.content.Context.MODE_PRIVATE)
+    }
+    var nickname by rememberSaveable {
+        mutableStateOf(profilePreferences.getString("nickname", "").orEmpty())
+    }
+    var character by rememberSaveable {
+        mutableStateOf(profilePreferences.getString("character", "boy").let {
+            if (it == "girl") "girl" else "boy"
+        })
+    }
 
     NavHost(
         navController = navController,
@@ -84,8 +94,15 @@ fun AppNavGraph() {
         composable("onboarding/character") {
             CharacterSelectScreen(
                 onFinish = { chosenCharacter, chosenNickname ->
-                    character = chosenCharacter
-                    nickname = chosenNickname
+                    // Commit before navigating: profile survives a full process restart.
+                    val savedCharacter = if (chosenCharacter == "girl") "girl" else "boy"
+                    val savedNickname = chosenNickname.trim()
+                    profilePreferences.edit()
+                        .putString("character", savedCharacter)
+                        .putString("nickname", savedNickname)
+                        .commit()
+                    character = savedCharacter
+                    nickname = savedNickname
                     navController.navigate("world") {
                         popUpTo("onboarding/sleep") { inclusive = true }
                         launchSingleTop = true

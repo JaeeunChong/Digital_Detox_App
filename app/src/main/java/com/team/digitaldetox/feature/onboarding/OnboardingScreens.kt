@@ -922,8 +922,12 @@ fun CharacterSelectScreen(
                     ) {
                         BasicTextField(
                             value = nickname,
-                            onValueChange = {
-                                nickname = it
+                            onValueChange = { proposed ->
+                                // 10자 초과 입력과 붙여넣기를 모두 제한합니다.
+                                // 한글/이모지의 UTF-16 서로게이트 쌍이 잘리지 않도록 처리합니다.
+                                val count = proposed.codePointCount(0, proposed.length)
+                                val end = proposed.offsetByCodePoints(0, count.coerceAtMost(10))
+                                nickname = proposed.substring(0, end)
                             },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(
@@ -967,12 +971,12 @@ fun CharacterSelectScreen(
         Spacer(Modifier.weight(1f))
 
         NextImageButton(
-            enabled = nickname.isNotBlank(),
+            enabled = nickname.isNotBlank() && visibleCount <= 10,
             onClick = {
-                onFinish(
-                    selectedCharacter,
-                    nickname.trim()
-                )
+                val safeName = nickname.trim()
+                if (safeName.isNotEmpty() && safeName.codePointCount(0, safeName.length) <= 10) {
+                    onFinish(selectedCharacter, safeName)
+                }
             }
         )
     }

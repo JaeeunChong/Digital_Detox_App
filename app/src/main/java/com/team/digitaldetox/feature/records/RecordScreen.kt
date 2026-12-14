@@ -17,6 +17,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -155,17 +162,61 @@ private fun ImageButton(
     }
 }
 
+/**
+ * log_panel is a pixel-art frame. Scaling the whole image with FillBounds
+ * squashes its corner pixels and changes the thickness of its top/bottom border.
+ * Keep the corners fixed and stretch only the middle of the paper (9-slice).
+ */
 @Composable
 private fun PanelFrame(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val panelId = assetId("log_panel")
+    val bitmap = if (panelId != 0) ImageBitmap.imageResource(panelId) else null
+    val density = LocalDensity.current
+
     Box(modifier) {
-        PixelAsset(
-            name = "log_panel",
-            modifier = Modifier.matchParentSize(),
-            scale = ContentScale.FillBounds,
-            fallback = {
-                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(Paper))
-            }
-        )
+        if (bitmap != null) {
+            Box(Modifier.matchParentSize().drawBehind {
+                val dstW = size.width.roundToInt().coerceAtLeast(1)
+                val dstH = size.height.roundToInt().coerceAtLeast(1)
+                // Preserve corner proportions in the source; the destination border
+                // stays the same physical size regardless of calendar height.
+                // The supplied log_panel is 1026x2048 px. Its stepped
+                // corner finishes within roughly the first 96 pixels on
+                // both axes. Crop a SQUARE source corner so its proportions
+                // remain intact when rendered into a square destination.
+                val srcCorner = minOf(96, bitmap.width / 2, bitmap.height / 2)
+                val corner = with(density) { 36.dp.toPx() }.roundToInt()
+                val dstCorner = corner.coerceAtMost(minOf(dstW, dstH) / 2)
+                val srcX = srcCorner
+                val srcY = srcCorner
+                val dstX = dstCorner
+                val dstY = dstCorner
+                val xs = intArrayOf(0, srcX, bitmap.width - srcX, bitmap.width)
+                val ys = intArrayOf(0, srcY, bitmap.height - srcY, bitmap.height)
+                val xd = intArrayOf(0, dstX, dstW - dstX, dstW)
+                val yd = intArrayOf(0, dstY, dstH - dstY, dstH)
+                for (row in 0..2) {
+                    for (col in 0..2) {
+                        val sw = xs[col + 1] - xs[col]
+                        val sh = ys[row + 1] - ys[row]
+                        val dw = xd[col + 1] - xd[col]
+                        val dh = yd[row + 1] - yd[row]
+                        if (sw > 0 && sh > 0 && dw > 0 && dh > 0) {
+                            drawImage(
+                                image = bitmap,
+                                srcOffset = IntOffset(xs[col], ys[row]),
+                                srcSize = IntSize(sw, sh),
+                                dstOffset = IntOffset(xd[col], yd[row]),
+                                dstSize = IntSize(dw, dh),
+                                filterQuality = FilterQuality.None
+                            )
+                        }
+                    }
+                }
+            })
+        } else {
+            Box(Modifier.matchParentSize().clip(RoundedCornerShape(24.dp)).background(Paper))
+        }
         content()
     }
 }

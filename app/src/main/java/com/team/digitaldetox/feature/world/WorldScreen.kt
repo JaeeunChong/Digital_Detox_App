@@ -1,4 +1,3 @@
-
 package com.team.digitaldetox.feature.world
 
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -8,8 +7,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.Image
@@ -415,12 +412,15 @@ fun WorldScreen(
                             latest.copy(lands = latest.lands.toMutableList().also { it[page] = land })
                         }
                     },
-                    onHouseClick = { showHouseTimer = true },
+                    onHouseClick = {
+                        houseTimer.prepareForLand(page)
+                        showHouseTimer = true
+                    },
                     timerBadgeText = if (
                         page == pagerState.currentPage &&
-                        page != 0 &&
                         lands[page].isUnlocked &&
-                        houseTimer.hasStartedOrPaused()
+                        houseTimer.hasStartedOrPaused() &&
+                        houseTimer.originLandIndex == page
                     ) {
                         if (houseTimer.isPaused) {
                             "일시정지 ${houseTimer.displayPauseRemaining()}"
@@ -526,7 +526,8 @@ fun WorldScreen(
                         onClick = { if (!houseTimer.isRunning) showHouseTimer = false }
                     )
             )
-            TopOverlay(current, nickname, characterBitmap, leavesOnly = true)
+            // 타이머 팝업에서는 재화 HUD를 다시 그리지 않습니다.
+            // 보상 지급 후 마을로 돌아오면 갱신된 잔액이 표시됩니다.
             HouseDetoxTimerPopup(
                 state = houseTimer,
                 onClose = { if (!houseTimer.isRunning) showHouseTimer = false }
@@ -771,14 +772,19 @@ private fun LandPage(
                 }
             }
         }
-        if (!isHome && land.isUnlocked) {
+        // 첫 번째 지역의 기본 집도 탭하여 디톡스 타이머를 열 수 있습니다.
+        // 이후 지역의 집 클릭 영역과 동작은 그대로 유지합니다.
+        if (isHome) {
+            HomeHouseTapTarget(onHouseClick)
+        } else if (land.isUnlocked) {
             HouseTapTarget(onHouseClick)
-            if (timerBadgeText != null) {
-                HouseTimerBadge(
-                    text = timerBadgeText,
-                    onClick = onHouseClick
-                )
-            }
+        }
+        if (timerBadgeText != null && land.isUnlocked) {
+            HouseTimerBadge(
+                text = timerBadgeText,
+                isHome = isHome,
+                onClick = onHouseClick
+            )
         }
 
         when {
@@ -836,12 +842,14 @@ private fun stageImage(stage: LandStage): Int = when (stage) {
 @Composable
 private fun HouseTimerBadge(
     text: String,
+    isHome: Boolean,
     onClick: () -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // 배경 이미지에 그려진 집 지붕 기준. 필요하면 비율만 조정합니다.
-        val badgeX = maxWidth * 0.15f
-        val badgeY = maxHeight * 0.305f - 40.dp
+        val badgeX = if (isHome) maxWidth * 0.12f else maxWidth * 0.15f
+        val badgeY = if (isHome) maxHeight * 0.35f - 40.dp
+        else maxHeight * 0.305f - 40.dp
 
         Row(
             modifier = Modifier
@@ -870,6 +878,28 @@ private fun HouseTimerBadge(
                 maxLines = 1
             )
         }
+    }
+}
+
+/** 첫 번째 지역의 기본 집(텐트) 클릭 영역. 기존 일러스트를 변경하지 않습니다. */
+@Composable
+private fun HomeHouseTapTarget(onClick: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // 첫 지역 배경의 왼쪽 위 기본 집을 대상으로 합니다.
+        val targetWidth = maxWidth * 0.47f
+        val targetHeight = maxHeight * 0.17f
+        val centerX = maxWidth * 0.34f
+        val bottomY = maxHeight * 0.46f
+        Box(
+            Modifier
+                .offset(x = centerX - targetWidth / 2, y = bottomY - targetHeight)
+                .size(targetWidth, targetHeight)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = "첫 번째 지역 집 디톡스 타이머 열기",
+                    onClick = onClick
+                )
+        )
     }
 }
 
@@ -1059,39 +1089,53 @@ private fun StagePanel(
 ) {
     val cost = land.nextUpgrade
     val next = land.stage.next
-    val looks = land.looks
     BoxWithConstraints(modifier.padding(horizontal = 12.dp).widthIn(max = 460.dp).fillMaxWidth()) {
-        val usable = (maxWidth.value - 34f) / LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val small = usable < 320f
-        val stacked = usable < 288f
+        val large = LocalDensity.current.fontScale > 1.15f
+        val stacked = maxWidth < 354.dp || large || land.looks.size > 2
+        val narrow = maxWidth < 317.dp || large
         Box(Modifier.fillMaxWidth().padding(top = 15.dp).villageSkin(R.drawable.vg_wood, 16)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 13.dp)) {
-                RegionSummary(land, small, stacked)
-                FieldArt(R.drawable.vg_divider, Modifier.fillMaxWidth().height(2.dp))
-                Spacer(Modifier.height(4.dp))
-                when {
-                    next == null || cost == null -> {
-                        LookPicker(land, onLook, small, Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth().heightIn(min = if (stacked) 30.dp else 39.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(land.stage.label, color = Ink, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Black)
+                    FieldArt(R.drawable.vg_resident, Modifier.size(21.dp))
+                    Text("주민 최대 ${land.residentSlots}명", color = Ink, fontSize = 12.sp,
+                        lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+                    if (!stacked && land.looks.size > 1) {
+                        LookPicker(land, onLook, Modifier.weight(1f))
                     }
-                    looks.size <= 1 -> {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.weight(1f)) { RegionPrice(cost, if (small) 13 else 15) }
-                            RegionAction(next, null, canUpgrade, onUpgrade, small, Modifier.weight(1.12f))
+                }
+                if (stacked && land.looks.size > 1) {
+                    LookPicker(land, onLook, Modifier.fillMaxWidth())
+                }
+                if (cost != null && next != null) {
+                    FieldArt(R.drawable.vg_divider, Modifier.fillMaxWidth().height(2.dp))
+                    Row(Modifier.fillMaxWidth().heightIn(min = 39.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f).clearAndSetSemantics {
+                            contentDescription = "레벨 ${cost.level}, 나뭇잎 ${formatLeaves(cost.leaves)}개 필요"
+                        }, verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("Lv. ${cost.level} +", color = Ink, fontSize = if (narrow) 13.sp else 15.sp,
+                                fontWeight = FontWeight.Black)
+                            LeafIcon(Modifier.size(18.dp))
+                            Text(formatLeaves(cost.leaves), color = Ink, fontSize = if (narrow) 13.sp else 15.sp,
+                                fontWeight = FontWeight.Black)
                         }
-                    }
-                    stacked || looks.size > 2 -> {
-                        LookPicker(land, onLook, small, Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(4.dp))
-                        RegionAction(next, cost, canUpgrade, onUpgrade, small, Modifier.fillMaxWidth())
-                    }
-                    else -> {
-                        // 현재 외형 선택과 다음 성장 비용을 한 줄에 함께 표시합니다.
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            LookPicker(land, onLook, small, Modifier.weight(0.57f))
-                            RegionAction(next, cost, canUpgrade, onUpgrade, small, Modifier.weight(0.43f))
+                        val label = "${next.label}으로 가꾸기"
+                        Row(Modifier.fillMaxWidth(0.49f)
+                            .clickable(enabled = canUpgrade, role = Role.Button, onClick = onUpgrade)
+                            .padding(vertical = 4.dp)
+                            .villageSkin(if (canUpgrade) R.drawable.vg_ready else R.drawable.vg_locked, 11)
+                            .heightIn(min = 34.dp).padding(horizontal = 6.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
+                            if (!canUpgrade) FieldArt(R.drawable.vg_lock, Modifier.size(16.dp))
+                            Text(label, color = if (canUpgrade) Color(0xFF304B0E) else Color(0xFF865120),
+                                fontSize = if (narrow) 12.sp else 14.sp, lineHeight = 17.sp,
+                                fontWeight = FontWeight.Black)
                         }
                     }
                 }
@@ -1107,125 +1151,26 @@ private fun StagePanel(
 }
 
 @Composable
-private fun RegionSummary(land: VillageRegion, small: Boolean, stacked: Boolean) {
-    val done = land.stage.next == null
-    val label = if (done) "성장 완료" else "성장 · ${land.stage.label}"
-    val font = if (small) 11.sp else 12.sp
-    val resident: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            FieldArt(R.drawable.vg_resident, Modifier.size(if (small) 18.dp else 21.dp))
-            Text("주민 최대 ${land.residentSlots}명", fontSize = font, lineHeight = 17.sp,
-                color = Ink, fontWeight = FontWeight.Bold)
-        }
-    }
-    val status: @Composable () -> Unit = {
-        Row(if (done) Modifier.background(Color(0xFFDBF291), RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp) else Modifier,
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
-            Text(label, color = if (done) Color(0xFF365B13) else Ink,
-                fontSize = font, lineHeight = 17.sp, fontWeight = FontWeight.Bold)
-            if (done) FieldArt(R.drawable.vg_check, Modifier.size(12.dp))
-        }
-    }
-    val divider: @Composable () -> Unit = {
-        Spacer(Modifier.size(1.dp, 16.dp).background(Color(0xFFD89C56)))
-    }
-    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 34.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (small) 4.dp else 7.dp)) {
-            Text(land.name, color = Ink, fontSize = if (small) 14.sp else 16.sp,
-                lineHeight = 19.sp, fontWeight = FontWeight.Black,
-                modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (!stacked) {
-                divider()
-                Box(Modifier.weight(1.15f), contentAlignment = Alignment.Center) { status() }
-            }
-            divider()
-            resident()
-        }
-        if (stacked) status()
-    }
-}
-
-@Composable
-private fun RegionPrice(cost: Requirement, font: Int) {
-    Row(Modifier.clearAndSetSemantics {
-        contentDescription = "레벨 ${cost.level}, 나뭇잎 ${formatLeaves(cost.leaves)}개 필요"
-    }, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text("Lv. ${cost.level} +", color = Ink, fontSize = font.sp,
-            lineHeight = (font + 3).sp, fontWeight = FontWeight.Bold)
-        LeafIcon(Modifier.size((font + 3).dp))
-        Text(formatLeaves(cost.leaves), color = Ink, fontSize = font.sp,
-            lineHeight = (font + 3).sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun RegionAction(
-    next: LandStage, cost: Requirement?, enabled: Boolean, onUpgrade: () -> Unit,
-    small: Boolean, modifier: Modifier
-) {
-    Box(modifier.heightIn(min = 48.dp)
-        .clickable(enabled = enabled, role = Role.Button, onClick = onUpgrade),
-        contentAlignment = Alignment.Center) {
-        Column(Modifier.fillMaxWidth()
-            .villageSkin(if (enabled) R.drawable.vg_ready else R.drawable.vg_locked, 11)
-            .heightIn(min = if (cost == null) 38.dp else 46.dp)
-            .padding(horizontal = 5.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center) {
-            Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                if (!enabled) FieldArt(R.drawable.vg_lock, Modifier.size(14.dp))
-                Text("${next.label}으로 가꾸기",
-                    color = if (enabled) Color(0xFF304B0E) else Color(0xFF865120),
-                    fontSize = if (small) 12.sp else 14.sp, lineHeight = 17.sp,
-                    fontWeight = FontWeight.Black)
-            }
-            if (cost != null) RegionPrice(cost, if (small) 11 else 12)
-        }
-    }
-}
-
-@Composable
-private fun LookPicker(
-    land: VillageRegion, onLook: (LandStage) -> Unit, small: Boolean, modifier: Modifier
-) {
-    BoxWithConstraints(modifier) {
-        val options = land.looks
-        val scroll = options.size > 3 || maxWidth.value / LocalDensity.current.fontScale < options.size * 72f
-        Row(if (scroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            options.forEach { look ->
-                val chosen = look == land.shownStage
-                val wide = options.size == 2 && look == LandStage.BARREN
-                val slot = if (scroll) Modifier.widthIn(min = 100.dp)
-                else Modifier.weight(if (wide) 1.23f else 1f)
-                Box(slot.heightIn(min = 48.dp)
-                    .semantics { selected = chosen }
-                    .clickable(role = Role.RadioButton, onClickLabel = "${look.label} 모습으로 바꾸기") {
-                        onLook(look)
-                    }, contentAlignment = Alignment.Center) {
-                    Row(Modifier.fillMaxWidth()
-                        .villageSkin(if (chosen) R.drawable.vg_picked else R.drawable.vg_idle, 10)
-                        .heightIn(min = 38.dp).padding(horizontal = 4.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Image(painter = painterResource(stageImage(look)), contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(if (small) 16.dp else 19.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .border(1.dp, Ink.copy(alpha = 0.45f), RoundedCornerShape(3.dp)))
-                        Text(look.label, color = Ink, fontSize = if (small) 10.sp else 11.sp,
-                            lineHeight = 14.sp, fontWeight = if (chosen) FontWeight.Black else FontWeight.Bold)
-                        if (chosen) FieldArt(R.drawable.vg_check, Modifier.size(10.dp))
-                    }
-                }
+private fun LookPicker(land: VillageRegion, onLook: (LandStage) -> Unit, modifier: Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        land.looks.forEach { look ->
+            val chosen = look == land.shownStage
+            Row(Modifier.weight(1f)
+                .clickable(role = Role.RadioButton, onClickLabel = "${look.label} 모습으로 바꾸기") { onLook(look) }
+                .semantics { selected = chosen }
+                .padding(vertical = 4.dp)
+                .villageSkin(if (chosen) R.drawable.vg_picked else R.drawable.vg_idle, 10)
+                .heightIn(min = 33.dp).padding(horizontal = 4.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically) {
+                Image(painter = painterResource(stageImage(look)), contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(19.dp).clip(RoundedCornerShape(3.dp))
+                        .border(1.dp, Ink.copy(alpha = 0.45f), RoundedCornerShape(3.dp)))
+                Text(look.label, color = Ink, fontSize = if (chosen && look == LandStage.BARREN) 10.sp else 11.sp, lineHeight = 14.sp,
+                    fontWeight = if (chosen) FontWeight.Black else FontWeight.Bold)
+                if (chosen) FieldArt(R.drawable.vg_check, Modifier.size(10.dp))
             }
         }
     }
@@ -1337,19 +1282,6 @@ private const val FeetLine = 0.925f
 /** Leaf currency pill in the top right corner. */
 @Composable
 private fun LeafCounter(leaves: Int, compact: Boolean, modifier: Modifier) {
-    // 처음 표시하거나 소비할 때는 숫자를 강조하지 않습니다.
-    var lastLeaves by remember { mutableIntStateOf(leaves) }
-    val pop = remember { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(leaves) {
-        val gained = leaves > lastLeaves
-        lastLeaves = leaves
-        if (gained) {
-            pop.animateTo(1.12f, tween(110, easing = FastOutSlowInEasing))
-            pop.animateTo(1f, tween(190, easing = FastOutSlowInEasing))
-        } else {
-            pop.snapTo(1f)
-        }
-    }
     val text = formatLeaves(leaves)
     val small = compact || text.length > 5
     Row(
@@ -1367,10 +1299,6 @@ private fun LeafCounter(leaves: Int, compact: Boolean, modifier: Modifier) {
                 text.length > 7 -> 12.sp
                 small -> 15.sp
                 else -> 18.sp
-            },
-            modifier = Modifier.graphicsLayer {
-                scaleX = pop.value
-                scaleY = pop.value
             },
             lineHeight = 22.sp
         )
@@ -1391,33 +1319,11 @@ private fun LevelCard(
     characterBitmap: ImageBitmap,
     compact: Boolean
 ) {
-    // 레벨이나 목표치가 바뀌면 새 기준으로 시작합니다.
-    val target = progress.affinity
-    val goal = progress.affinityToNextLevel
-    val targetFraction = progress.affinityFraction.coerceIn(0f, 1f)
-    val counter = remember(progress.level, goal) {
-        androidx.compose.animation.core.Animatable(target.toFloat())
-    }
-    val gauge = remember(progress.level, goal) {
-        androidx.compose.animation.core.Animatable(targetFraction)
-    }
-    LaunchedEffect(target, targetFraction, progress.level, goal) {
-        if (target > counter.value) {
-            kotlinx.coroutines.coroutineScope {
-                launch { counter.animateTo(target.toFloat(), tween(650, easing = FastOutSlowInEasing)) }
-                launch { gauge.animateTo(targetFraction, tween(650, easing = FastOutSlowInEasing)) }
-            }
-        } else {
-            counter.snapTo(target.toFloat())
-            gauge.snapTo(targetFraction)
-        }
-    }
-    val fraction = gauge.value.coerceIn(0f, 1f)
-    val amount = "${counter.value.roundToInt()} / $goal"
-    val finalAmount = "$target / $goal"
+    val fraction = progress.affinityFraction.coerceIn(0f, 1f)
+    val amount = "${progress.affinity} / ${progress.affinityToNextLevel}"
     val portrait = if (compact) 60.dp else 66.dp
     BoxWithConstraints(Modifier.widthIn(max = 288.dp).fillMaxWidth()) {
-        val split = maxWidth < 244.dp || finalAmount.length > 11 ||
+        val split = maxWidth < 244.dp || amount.length > 11 ||
                 LocalDensity.current.fontScale > 1.08f || progress.level >= 100
         Box(Modifier.fillMaxWidth().heightIn(min = portrait), contentAlignment = Alignment.CenterStart) {
             Box(
@@ -1445,7 +1351,7 @@ private fun LevelCard(
                         .villageSkin(R.drawable.hud_track, 4)
                         .semantics {
                             contentDescription = "호감도"
-                            progressBarRangeInfo = ProgressBarRangeInfo(targetFraction, 0f..1f)
+                            progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
                         }) {
                         if (fraction > 0f) {
                             Box(Modifier.fillMaxHeight().fillMaxWidth(fraction)
