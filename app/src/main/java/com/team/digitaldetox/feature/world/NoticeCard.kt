@@ -23,6 +23,7 @@ import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,7 +95,15 @@ internal fun NoticeCard(notice: VillageNotice, modifier: Modifier = Modifier) {
                         .padding(horizontal = 30.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(keepWords(notice.title), color = CardInk, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                    Text(
+                        keepWords(notice.title),
+                        color = CardInk,
+                        fontSize = if (notice.title.length > 12) 16.sp else 20.sp,
+                        fontWeight = FontWeight.Black,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             Image(

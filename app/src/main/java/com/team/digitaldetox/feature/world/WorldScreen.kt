@@ -51,6 +51,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.team.digitaldetox.R
+import com.team.digitaldetox.feature.achievement.AchievementStore
+import com.team.digitaldetox.feature.activity.ActivityDependencies
+import com.team.digitaldetox.feature.activity.model.MissionOutcome
+import com.team.digitaldetox.feature.activity.model.MissionType
 import com.team.digitaldetox.feature.shop.GiftItem
 import com.team.digitaldetox.feature.shop.GiftStorage
 import com.team.digitaldetox.feature.shop.HomeShopTabs
@@ -154,7 +158,18 @@ fun WorldScreen(
     var talking by remember { mutableStateOf<ResidentKind?>(null) }
     var showShop by rememberSaveable { mutableStateOf(false) }
     var showHouseTimer by rememberSaveable { mutableStateOf(false) }
-    val houseTimer = remember(context) { HouseDetoxTimerState(context.applicationContext) }
+    val houseTimer = remember(context) { HouseDetoxTimerState.shared(context.applicationContext) }
+    val achievementStore = remember(context) { AchievementStore(context.applicationContext) }
+    var hasNewAchievement by remember { mutableStateOf(achievementStore.hasUnseenUnlocked()) }
+    var lastHandledTimerCompletion by remember { mutableIntStateOf(houseTimer.completionSerial) }
+    // Sync old mission completions too, so the red dot can appear before opening the book.
+    LaunchedEffect(achievementStore) {
+        val successes = ActivityDependencies.get(context).repository.completions()
+            .distinctBy { it.completionId }
+            .count { it.outcome == MissionOutcome.SUCCESS && it.type != MissionType.STEPS }
+        achievementStore.reportCompletedMissions(successes)
+        hasNewAchievement = achievementStore.hasUnseenUnlocked()
+    }
     // 재진입/프로세스 복구 시 진행 중 세션은 반드시 타이머 화면에서 보여줍니다.
     LaunchedEffect(houseTimer.isRunning) {
         if (houseTimer.isRunning) showHouseTimer = true
@@ -162,6 +177,20 @@ fun WorldScreen(
     LaunchedEffect(houseTimer) {
         while (true) {
             houseTimer.tick()
+            // A zero-reward run still needs a visible completion/result notice.
+            if (houseTimer.completionSerial != lastHandledTimerCompletion) {
+                lastHandledTimerCompletion = houseTimer.completionSerial
+                // Blocked-app interruptions use the persistent, topmost notice below.
+                // Do not put them inside the blurred village, behind the timer dialog.
+                if (houseTimer.lastSessionCalculatedLeaves == 0 && !houseTimer.lastFinishWasBlocked) {
+                    val title = if (houseTimer.lastFinishWasSuccess) "디톡스 달성!" else "디톡스 종료"
+                    notice = VillageNotice(title,
+                        listOf("인정 집중 시간 10분 미만 · 나뭇잎 +0"), NoticeKind.Gift,
+                        R.drawable.world_gift_icon_leaf)
+                }
+            }
+            val badge = achievementStore.hasUnseenUnlocked()
+            if (badge != hasNewAchievement) hasNewAchievement = badge
             // Reflect rewards committed by the mission controller while this screen stays alive.
             store.load()?.let { persisted ->
                 if (persisted.progress != current) current = persisted.progress
@@ -175,13 +204,21 @@ fun WorldScreen(
                 current = updatedVillage.progress
                 notice = if (leavesEarned == 0) {
                     VillageNotice(
-                        "오늘 보상 한도 도달",
-                        listOf("집 디톡스 보상은 하루 최대 900개예요.")
+                        if (houseTimer.lastClaimedRewardWasLatest && houseTimer.lastFinishWasSuccess) "디톡스 달성!" else "오늘 보상 한도 도달",
+                        listOf("하루 보상 한도 600개 도달", "나뭇잎 +0"),
+                        NoticeKind.Gift,
+                        R.drawable.world_gift_icon_leaf
                     )
                 } else {
                     VillageNotice(
-                        "디톡스 보상!",
-                        listOf("성공률 ${houseTimer.lastSuccessPercent}%", "나뭇잎 +$leavesEarned")
+                        if (houseTimer.lastClaimedRewardWasLatest) {
+                            if (houseTimer.lastFinishWasSuccess) "디톡스 달성!" else "디톡스 정산!"
+                        } else "이전 디톡스 보상 정산",
+                        if (houseTimer.lastClaimedRewardWasLatest) {
+                            listOf("성공률 ${houseTimer.lastSuccessPercent}%", "나뭇잎 +$leavesEarned")
+                        } else listOf("미수령 보상 지급", "나뭇잎 +$leavesEarned"),
+                        NoticeKind.Gift,
+                        R.drawable.world_gift_icon_leaf
                     )
                 }
             }
@@ -208,7 +245,7 @@ fun WorldScreen(
     var stock by remember(context) { mutableStateOf(ResidentStock.recordVisit(context)) }
     LifecycleResumeEffect(context) {
         stock = ResidentStock.recordVisit(context)
-        houseTimer.tick()
+        houseTimer.tick(forceAppCheck = true)
         store.load()?.let { persisted ->
             current = persisted.progress
             lands = persisted.lands
@@ -291,15 +328,10 @@ fun WorldScreen(
                     )
             }
             ResidentKind.Squirrel -> {
-                val title = if (claimed.count == 1) {
-                    "${kind.label}가 선물 상자를 줬어요"
-                } else {
-                    "${kind.label}가 선물 상자 ${claimed.count}개를 줬어요"
-                }
                 notice = VillageNotice.gift(
                     kind,
-                    title,
-                    listOf("상점 보관함에서 열어 보세요")
+                    "다람쥐의 선물!",
+                    listOf("선물 상자 ${claimed.count}개를 받았어요", "상점 보관함에서 열어 보세요")
                 )
             }
         }
@@ -357,8 +389,8 @@ fun WorldScreen(
     // Registered later, so while the shop is open the back key closes the shop first.
     BackHandler(enabled = showShop) { showShop = false }
     BackHandler(enabled = showHouseTimer) {
-        // 집중 중에는 OFFON 내부 이동 금지. 일시정지 또는 종료 후에만 닫힙니다.
-        if (!houseTimer.isRunning) showHouseTimer = false
+        // Consume Android Back while an active (including paused) detox is displayed.
+        if (!houseTimer.sessionActive) showHouseTimer = false
     }
     KeepPortrait()
 
@@ -413,14 +445,14 @@ fun WorldScreen(
                         }
                     },
                     onHouseClick = {
+                        // One global timer; opening another house does not start another session.
                         houseTimer.prepareForLand(page)
                         showHouseTimer = true
                     },
                     timerBadgeText = if (
                         page == pagerState.currentPage &&
                         lands[page].isUnlocked &&
-                        houseTimer.hasStartedOrPaused() &&
-                        houseTimer.originLandIndex == page
+                        houseTimer.hasStartedOrPaused()
                     ) {
                         if (houseTimer.isPaused) {
                             "일시정지 ${houseTimer.displayPauseRemaining()}"
@@ -438,8 +470,11 @@ fun WorldScreen(
             // has outfits and the storage. The other tabs belong to other screens, connected with onTab.
             VillageNavBar(
                 selected = null,
+                showAchievementDot = hasNewAchievement,
                 onSelect = { tab ->
                     if (tab != VillageTab.Shop) {
+                        // An achievement stays claimable (red dot on) until '획득하기'.
+                        // Opening the book alone must not clear the badge.
                         onTab(tab)
                     } else if (lands[shopPage].isUnlocked) {
                         showShop = true
@@ -523,14 +558,32 @@ fun WorldScreen(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { if (!houseTimer.isRunning) showHouseTimer = false }
+                        onClick = {
+                            if (!houseTimer.sessionActive) showHouseTimer = false
+                        }
                     )
             )
             // 타이머 팝업에서는 재화 HUD를 다시 그리지 않습니다.
             // 보상 지급 후 마을로 돌아오면 갱신된 잔액이 표시됩니다.
             HouseDetoxTimerPopup(
                 state = houseTimer,
-                onClose = { if (!houseTimer.isRunning) showHouseTimer = false }
+                onClose = {
+                    if (!houseTimer.isRunning) showHouseTimer = false
+                }
+            )
+        }
+
+        // Render above both the blurred village and the timer popup. This message is
+        // persisted by HouseDetoxTimerState and stays visible until acknowledged.
+        houseTimer.pendingBlockedNotice?.let { reason ->
+            val lines = if (reason.contains("권한")) {
+                listOf("사용 정보 접근 권한이 해제되어", "디톡스 타이머가 종료됐어요", "나뭇잎 +0개")
+            } else {
+                listOf("허용되지 않은 앱을 사용하여", "디톡스 타이머가 종료됐어요", "나뭇잎 +0개")
+            }
+            NoticeOverlay(
+                VillageNotice("디톡스 종료", lines, NoticeKind.Gift, R.drawable.world_gift_icon_leaf),
+                onDismiss = { houseTimer.acknowledgeBlockedNotice() }
             )
         }
     }
@@ -750,6 +803,11 @@ private fun LandPage(
                 )
             }
         }
+        // House hotspots are behind resident gift bubbles so tapping a gift wins.
+        // Restrict the hotspot to the illustrated house, not its neighboring tree.
+        if (isHome) HomeHouseTapTarget(onHouseClick)
+        else if (land.isUnlocked) HouseTapTarget(onHouseClick)
+
         // Gift bubbles over the residents, in front of the character so they can always be tapped.
         ResidentBubbles(bubbles, spotOf = { if (isHome) homeResidentSpot(it.id) else decorSpot(it) }, onTap = onBubble)
         // The character's line over its head, in front of the gift bubbles so they never cover it.
@@ -772,13 +830,7 @@ private fun LandPage(
                 }
             }
         }
-        // 첫 번째 지역의 기본 집도 탭하여 디톡스 타이머를 열 수 있습니다.
-        // 이후 지역의 집 클릭 영역과 동작은 그대로 유지합니다.
-        if (isHome) {
-            HomeHouseTapTarget(onHouseClick)
-        } else if (land.isUnlocked) {
-            HouseTapTarget(onHouseClick)
-        }
+        // A single active timer is shown over each available house on every land.
         if (timerBadgeText != null && land.isUnlocked) {
             HouseTimerBadge(
                 text = timerBadgeText,
@@ -886,10 +938,10 @@ private fun HouseTimerBadge(
 private fun HomeHouseTapTarget(onClick: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // 첫 지역 배경의 왼쪽 위 기본 집을 대상으로 합니다.
-        val targetWidth = maxWidth * 0.47f
-        val targetHeight = maxHeight * 0.17f
-        val centerX = maxWidth * 0.34f
-        val bottomY = maxHeight * 0.46f
+        val targetWidth = maxWidth * 0.23f
+        val targetHeight = maxHeight * 0.095f
+        val centerX = maxWidth * 0.30f
+        val bottomY = maxHeight * 0.475f
         Box(
             Modifier
                 .offset(x = centerX - targetWidth / 2, y = bottomY - targetHeight)
@@ -908,10 +960,10 @@ private fun HomeHouseTapTarget(onClick: () -> Unit) {
 private fun HouseTapTarget(onClick: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // LandDecor.kt의 집 위치를 기준으로 작은 집과 큰 집을 모두 포함하는 범위입니다.
-        val targetWidth = maxWidth * 0.55f
-        val targetHeight = maxHeight * 0.175f
-        val centerX = maxWidth * 0.315f
-        val bottomY = maxHeight * 0.466f
+        val targetWidth = maxWidth * 0.36f
+        val targetHeight = maxHeight * 0.13f
+        val centerX = maxWidth * 0.31f
+        val bottomY = maxHeight * 0.47f
         Box(
             Modifier
                 .offset(x = centerX - targetWidth / 2, y = bottomY - targetHeight)

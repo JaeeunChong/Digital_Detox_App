@@ -2,6 +2,8 @@ package com.team.digitaldetox.feature.world
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -14,6 +16,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -57,7 +62,12 @@ enum class VillageTab(val label: String, @DrawableRes val buttonRes: Int) {
  * @param onSelect Called with the tapped tab.
  */
 @Composable
-fun VillageNavBar(selected: VillageTab?, onSelect: (VillageTab) -> Unit, modifier: Modifier = Modifier) {
+fun VillageNavBar(
+    selected: VillageTab?,
+    onSelect: (VillageTab) -> Unit,
+    modifier: Modifier = Modifier,
+    showAchievementDot: Boolean = false
+) {
     val bar = ImageBitmap.imageResource(R.drawable.world_nav_bar)
     BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(bar.width.toFloat() / bar.height)) {
         // One cell of the bar picture (80 × 18 cells), used for the padding around the tabs.
@@ -69,14 +79,26 @@ fun VillageNavBar(selected: VillageTab?, onSelect: (VillageTab) -> Unit, modifie
             horizontalArrangement = Arrangement.spacedBy(cell)
         ) {
             VillageTab.entries.forEach { tab ->
-                NavTab(tab, isSelected = tab == selected, onClick = { onSelect(tab) }, modifier = Modifier.weight(1f))
+                NavTab(
+                    tab,
+                    isSelected = tab == selected,
+                    showNewDot = tab == VillageTab.Achievement && showAchievementDot,
+                    onClick = { onSelect(tab) },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun NavTab(tab: VillageTab, isSelected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun NavTab(
+    tab: VillageTab,
+    isSelected: Boolean,
+    showNewDot: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val lit = isSelected || pressed
@@ -99,6 +121,15 @@ private fun NavTab(tab: VillageTab, isSelected: Boolean, onClick: () -> Unit, mo
             // The button pictures are finer than the bar's cells, so they are scaled smoothly.
             colorFilter = if (lit) PressedTint else null
         )
+        if (showNewDot) {
+            Box(
+                Modifier.align(Alignment.TopEnd)
+                    .offset(x = (-8).dp, y = 2.dp)
+                    .size(12.dp)
+                    .background(Color(0xFFE54338), CircleShape)
+                    .border(1.5.dp, Color(0xFFFFEAB6), CircleShape)
+            )
+        }
     }
 }
 
