@@ -290,7 +290,7 @@ internal fun SkinImage(@DrawableRes id: Int, modifier: Modifier) {
 }
 
 /**
- * 글자까지 그려진 버튼 이미지 (타이머의 시작·일시정지·종료).
+ * 글자까지 그려진 버튼 이미지 (타이머의 시작·종료·계속·완료).
  * 이미지가 없으면 [fallback] 버튼을 보여줍니다.
  */
 @Composable
@@ -430,7 +430,7 @@ internal fun PixelTab(label: String, selected: Boolean, modifier: Modifier = Mod
     }
 }
 
-/** 종이 질감의 버튼 (뽑기, 추가, 취소, 일시정지, 그만두기, 잠금 풀기) */
+/** 종이 질감의 버튼 (뽑기, 추가, 취소, 종료, 그만두기, 잠금 풀기) */
 @Composable
 internal fun PaperButton(
     text: String,

@@ -188,7 +188,7 @@ fun ActivityScreen(onBack: () -> Unit, showBackground: Boolean = true) {
                         elapsedMillis = { controller.elapsedMillis() },
                         isTargetReached = { controller.isTargetReached() },
                         onStart = { update(controller.resumeTimer()) },
-                        onPause = { update(controller.pauseTimer()) },
+                        onComplete = { update(controller.completeMission()) },
                         onClose = { requestCloseTimer() },
                         onTargetReached = { update(controller.finishMission()) }
                     )
