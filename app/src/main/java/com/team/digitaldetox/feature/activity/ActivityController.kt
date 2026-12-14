@@ -185,11 +185,11 @@ class ActivityController(
 
     // ---------- 취침 시간 ----------
 
-    /** '잠금 풀기': 이번 취침 시간 동안 미션 잠금을 풉니다. */
+    /** '잠금 풀기': 현재 미션에 한해 취침시간 잠금을 풉니다. */
     fun unlockSleep(): ActivityUiState {
         if (!sleepWindow().contains(clock.nowTime())) return state()
         sleepUnlocked = true
-        return state(notice = "이번 취침 시간 동안 미션 잠금을 풀었어요.")
+        return state(notice = "이번 미션에 한해 취침시간 잠금을 풀었어요.")
     }
 
     // ---------- 미션 목록 ----------
@@ -353,6 +353,7 @@ class ActivityController(
         if (page is ActivityPage.Running && elapsedMillis() == 0L) {
             page = ActivityPage.MissionList
             timerStore.save(null)
+            sleepUnlocked = false
         }
         return state()
     }
@@ -421,6 +422,8 @@ class ActivityController(
         }
         page = ActivityPage.Result(completion)
         timerStore.save(null)
+        // A previously unlocked mission must not leave all future missions unlocked.
+        sleepUnlocked = false
         return state()
     }
 

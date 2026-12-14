@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.imageResource
@@ -207,7 +209,7 @@ fun ShopWindow(
                 onSelect = { chosenTab = it },
                 tabs = tabs,
                 px = px,
-                modifier = Modifier.offset(px(52f), px(170f))
+                modifier = Modifier.offset(px(if (tabs.size < 4) 212f else 52f), px(170f))
             )
 
             Box(
@@ -394,12 +396,7 @@ private fun ShopTabs(
     tabs: List<ShopTab> = ShopTab.entries
 ) {
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(px(8f))) {
-        ShopTab.entries.forEach { t ->
-            // A tab that is not offered leaves its place empty, so the others stay where they are.
-            if (t !in tabs) {
-                Spacer(Modifier.size(px(148f), px(76f)))
-                return@forEach
-            }
+        tabs.forEach { t ->
             Box(
                 modifier = Modifier
                     .size(px(148f), px(76f))
@@ -458,10 +455,97 @@ private fun VillageKindTabs(
 private fun ShopItemList(items: List<ShopItem>, state: SlotState, px: (Float) -> Dp) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(px(20f)),
+        verticalArrangement = Arrangement.spacedBy(
+            px(if (items.isNotEmpty() && ShopCatalog.tabOf(items.first()) == ShopTab.Resident) 12f else 20f)
+        ),
         contentPadding = PaddingValues(bottom = px(8f))
     ) {
-        items(items, key = { it.id }) { item -> ShopItemSlot(item, state, px) }
+        items(items, key = { it.id }) { item ->
+            // Residents use their own compact row. Their price and purchase button are
+            // independent of the description height, so the last row fits the window.
+            if (ShopCatalog.tabOf(item) == ShopTab.Resident) {
+                ResidentItemSlot(item, state, px)
+            } else {
+                ShopItemSlot(item, state, px)
+            }
+        }
+    }
+}
+
+/**
+ * Resident-only compact card. Three residents fit below the section title without
+ * squeezing the description or placing the price under clipped text.
+ * The original pixel-art sprites, purchase dialog, and storage behavior are reused.
+ */
+@Composable
+private fun ResidentItemSlot(item: ShopItem, state: SlotState, px: (Float) -> Dp) {
+    val shape = CutCornerShape(px(14f))
+    val owned = state.isOwned(item)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(px(164f))
+            .background(SlotFill, shape)
+            .border(px(3f), SlotEdge, shape)
+            .padding(horizontal = px(16f), vertical = px(10f)),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PixelImage(
+            id = item.imageRes,
+            modifier = Modifier.size(px(110f)),
+            contentScale = ContentScale.Fit
+        )
+        Spacer(Modifier.width(px(12f)))
+        Column(
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = item.name,
+                color = Ink,
+                fontSize = px(30f).asSp(),
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(px(5f)))
+            Text(
+                text = state.describe(item),
+                color = SubInk,
+                fontSize = px(23f).asSp(),
+                lineHeight = px(26f).asSp(),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(px(10f)))
+        Column(
+            modifier = Modifier.width(px(146f)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            if (owned) {
+                SlotLabel("보유", px)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PixelImage(
+                        id = R.drawable.world_icon_leaf,
+                        modifier = Modifier.size(px(30f)),
+                        contentScale = ContentScale.Fit
+                    )
+                    Spacer(Modifier.width(px(5f)))
+                    Text(
+                        item.price.toString(),
+                        color = Ink,
+                        fontSize = px(27f).asSp(),
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1
+                    )
+                }
+                Spacer(Modifier.height(px(8f)))
+                PixelButton("구매", on = false, px = px) { state.onBuy(item) }
+            }
+        }
     }
 }
 
@@ -472,10 +556,11 @@ private fun ShopItemList(items: List<ShopItem>, state: SlotState, px: (Float) ->
 @Composable
 private fun ShopItemSlot(item: ShopItem, state: SlotState, px: (Float) -> Dp) {
     val shape = CutCornerShape(px(16f))
+    val isResident = ShopCatalog.tabOf(item) == ShopTab.Resident
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(px(172f))
+            .height(px(if (isResident) 184f else 172f))
             .background(SlotFill, shape)
             .border(px(3f), SlotEdge, shape)
             .padding(horizontal = px(20f), vertical = px(14f)),
@@ -483,35 +568,47 @@ private fun ShopItemSlot(item: ShopItem, state: SlotState, px: (Float) -> Dp) {
     ) {
         PixelImage(
             id = item.imageRes,
-            modifier = Modifier.size(px(140f)),
+            modifier = Modifier.size(px(if (isResident) 116f else 140f)),
             contentScale = ContentScale.Fit
         )
-        Spacer(Modifier.width(px(20f)))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(px(6f))) {
-            Text(
-                text = item.name,
-                color = Ink,
-                fontSize = px(30f).asSp(),
-                fontWeight = FontWeight.ExtraBold
-            )
+        Spacer(Modifier.width(px(if (isResident) 12f else 20f)))
+        Column(
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(px(6f))
+            ) {
+                Text(
+                    text = item.name,
+                    modifier = Modifier.weight(1f),
+                    color = Ink,
+                    fontSize = px(if (isResident) 27f else 30f).asSp(),
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text(
                 text = state.describe(item),
                 color = SubInk,
-                fontSize = px(21f).asSp()
+                fontSize = px(if (isResident) 18f else 21f).asSp(),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PixelImage(
-                    id = R.drawable.world_icon_leaf,
-                    modifier = Modifier.size(px(32f)),
-                    contentScale = ContentScale.Fit
-                )
-                Spacer(Modifier.width(px(6f)))
-                Text(
-                    text = item.price.toString(),
-                    color = Ink,
-                    fontSize = px(26f).asSp(),
-                    fontWeight = FontWeight.Bold
-                )
+            // Consistent visible price placement for residents and other shop items.
+            if (!isResident || !state.isOwned(item)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PixelImage(R.drawable.world_icon_leaf, Modifier.size(px(32f)), ContentScale.Fit)
+                    Spacer(Modifier.width(px(6f)))
+                    Text(
+                        item.price.toString(), color = Ink,
+                        fontSize = px(26f).asSp(), fontWeight = FontWeight.Black,
+                        maxLines = 1
+                    )
+                }
             }
         }
         when {
@@ -703,7 +800,7 @@ private fun GiftItemCell(item: GiftItem, count: Int, px: (Float) -> Dp, isChoosi
     val rare = item.rarity == GiftRarity.Rare
     Column(
         modifier = Modifier
-            .size(px(190f), px(250f))
+            .size(px(190f), px(275f))
             .background(if (rare) RareFill else SlotFill, shape)
             .border(px(if (rare) 5f else 3f), if (rare) RareEdge else SlotEdge, shape)
             .padding(px(10f)),
@@ -713,6 +810,8 @@ private fun GiftItemCell(item: GiftItem, count: Int, px: (Float) -> Dp, isChoosi
         PixelImage(id = item.imageRes, modifier = Modifier.size(px(100f)), contentScale = ContentScale.Fit)
         Text(item.label, color = Ink, fontSize = px(22f).asSp(), fontWeight = FontWeight.Bold)
         Text("× $count", color = SubInk, fontSize = px(21f).asSp())
+        // Keep the button inside the gift card even when the font is tall.
+        Spacer(Modifier.weight(1f))
         // Chooses this gift to put down; hidden when all three places are taken.
         if (onPlace != null) SmallButton(if (isChoosing) "취소" else "놓기", on = !isChoosing, px = px, onClick = onPlace)
     }
@@ -748,9 +847,10 @@ private fun GiftPlaceCell(item: GiftItem?, place: Int, px: (Float) -> Dp, onTake
                 Text("비어 있어요", color = SubInk, fontSize = px(20f).asSp())
             }
         } else {
-            PixelImage(id = item.imageRes, modifier = Modifier.size(px(90f)), contentScale = ContentScale.Fit)
-            Text(item.label, color = Ink, fontSize = px(21f).asSp(), fontWeight = FontWeight.Bold)
-            SmallButton("치우기", on = false, px = px, onClick = onTakeBack)
+            PixelImage(id = item.imageRes, modifier = Modifier.size(px(82f)), contentScale = ContentScale.Fit)
+            Text(item.label, color = Ink, fontSize = px(20f).asSp(), fontWeight = FontWeight.Bold)
+            // Use the raised yellow button, not the recessed idle-tab picture.
+            SmallButton("치우기", on = true, px = px, onClick = onTakeBack)
         }
     }
 }
@@ -758,7 +858,7 @@ private fun GiftPlaceCell(item: GiftItem?, place: Int, px: (Float) -> Dp, onTake
 /** Short button with the tab pictures, for inside a gift cell. */
 @Composable
 private fun SmallButton(label: String, on: Boolean, px: (Float) -> Dp, onClick: () -> Unit) {
-    Box(modifier = Modifier.size(px(120f), px(46f)).noRippleClick(onClick), contentAlignment = Alignment.Center) {
+    Box(modifier = Modifier.size(px(120f), px(54f)).noRippleClick(onClick), contentAlignment = Alignment.Center) {
         PixelImage(
             id = if (on) R.drawable.shop_tab_on else R.drawable.shop_tab_off,
             modifier = Modifier.fillMaxSize(),

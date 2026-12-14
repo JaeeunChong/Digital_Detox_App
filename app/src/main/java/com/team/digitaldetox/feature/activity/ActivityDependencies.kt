@@ -18,6 +18,8 @@ import com.team.digitaldetox.feature.activity.domain.MissionGenerator
 import com.team.digitaldetox.feature.activity.domain.SleepWindow
 import com.team.digitaldetox.feature.activity.model.MissionCompletion
 import com.team.digitaldetox.feature.activity.model.MissionOutcome
+import com.team.digitaldetox.feature.activity.model.MissionType
+import com.team.digitaldetox.feature.achievement.AchievementStore
 import com.team.digitaldetox.feature.usage.SleepScheduleRepository
 import com.team.digitaldetox.feature.world.VillageStore
 import com.team.digitaldetox.feature.focus.FocusSessionGate
@@ -49,7 +51,7 @@ internal object ActivityDependencies {
             SharedPrefsMissionStore(appContext)
         )
 
-        val listener = VillageMissionResultListener(appContext)
+        val listener = VillageMissionResultListener(appContext, repository)
         reconcileMissionRewards(appContext, repository, listener)
 
         val controller = ActivityController(
@@ -169,10 +171,12 @@ private class SavedAllowedAppsSource(
 
 /** 미션 성공 보상을 마을 공통 저장소로 정산합니다. */
 private class VillageMissionResultListener(
-    context: Context
+    context: Context,
+    private val repository: MissionRepository
 ) : MissionResultListener {
 
     private val store = VillageStore(context.applicationContext)
+    private val achievementStore = AchievementStore(context.applicationContext)
 
     override fun onMissionCompleted(
         completion: MissionCompletion
@@ -184,6 +188,12 @@ private class VillageMissionResultListener(
             leaves = completion.reward.coins,
             affinity = completion.reward.exp
         )
+        if (completion.type != MissionType.STEPS) {
+            val successes = repository.completions()
+                .distinctBy { it.completionId }
+                .count { it.outcome == MissionOutcome.SUCCESS && it.type != MissionType.STEPS }
+            achievementStore.reportCompletedMissions(successes)
+        }
     }
 }
 

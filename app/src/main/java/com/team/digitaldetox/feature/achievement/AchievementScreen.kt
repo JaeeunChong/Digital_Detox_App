@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.team.digitaldetox.R
+import com.team.digitaldetox.debug.DebugMissionOverrides
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,12 +82,50 @@ object AchievementCatalog {
 }
 
 class AchievementStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(
         "offon_achievements", Context.MODE_PRIVATE
     )
 
     fun getTotal(metric: AchievementMetric): Int = prefs.getInt("metric_${metric.name}", 0)
     fun getUnlockedAt(id: String): Long = prefs.getLong("unlocked_$id", 0L)
+
+    /** An unlocked condition is claimable, but the medal is obtained ONLY by tapping Claim. */
+    fun isClaimed(id: String): Boolean {
+        if (prefs.getBoolean("claimed_$id", false)) return true
+        val achievement = AchievementCatalog.all.firstOrNull { it.id == id } ?: return false
+        // A test-only completion cannot permanently grant a real medal.
+        val realEligible = getUnlockedAt(id) > 0L || getTotal(achievement.metric) >= achievement.target
+        return !realEligible && DebugMissionOverrides(appContext).isTestClaimed(id)
+    }
+
+    fun claimedAt(id: String): Long = prefs.getLong("claimed_at_$id", 0L)
+
+    fun claimAchievement(id: String): Boolean {
+        val achievement = AchievementCatalog.all.firstOrNull { it.id == id } ?: return false
+        if (isClaimed(id)) return false
+        val realEligible = getUnlockedAt(id) > 0L || getTotal(achievement.metric) >= achievement.target
+        if (realEligible) {
+            return prefs.edit()
+                .putBoolean("claimed_$id", true)
+                .putLong("claimed_at_$id", System.currentTimeMillis())
+                .commit()
+        }
+        return achievement.metric == AchievementMetric.MISSIONS_COMPLETED &&
+            DebugMissionOverrides(appContext).claimTestAchievement(id)
+    }
+
+    /** Keep the red dot visible until every claimable achievement has been claimed. */
+    fun hasUnseenUnlocked(): Boolean {
+        val totals = readTotals()
+        return AchievementCatalog.all.any { achievement ->
+            ((totals[achievement.metric] ?: 0) >= achievement.target || getUnlockedAt(achievement.id) > 0L) &&
+                !isClaimed(achievement.id)
+        }
+    }
+
+    // Compatibility for existing callers. Merely viewing an achievement does not claim it.
+    fun markUnlockedAsSeen() = Unit
 
     fun reportTotal(metric: AchievementMetric, total: Int) {
         val highestValue = maxOf(getTotal(metric), total.coerceAtLeast(0))
@@ -109,8 +149,14 @@ class AchievementStore(context: Context) {
         reportTotal(AchievementMetric.DETOX_BEST_STREAK_DAYS, bestConsecutiveDays)
     }
 
-    fun readTotals(): Map<AchievementMetric, Int> =
-        AchievementMetric.values().associateWith { getTotal(it) }
+    fun readTotals(): Map<AchievementMetric, Int> {
+        val actual = AchievementMetric.values().associateWith { getTotal(it) }.toMutableMap()
+        // Overrides affect the debug achievement display ONLY, not the real unlock history.
+        DebugMissionOverrides(appContext).totalOverride()?.let {
+            actual[AchievementMetric.MISSIONS_COMPLETED] = it
+        }
+        return actual
+    }
 }
 
 private object AchievementPreviewData {
@@ -123,13 +169,20 @@ private object AchievementPreviewData {
 private fun progressOf(achievement: AchievementDefinition, totals: Map<AchievementMetric, Int>): Int =
     totals[achievement.metric] ?: 0
 
-private fun isUnlocked(
+private fun isEligible(
     achievement: AchievementDefinition,
     totals: Map<AchievementMetric, Int>,
     store: AchievementStore,
     previewMode: Boolean
 ): Boolean = progressOf(achievement, totals) >= achievement.target ||
         (!previewMode && store.getUnlockedAt(achievement.id) > 0L)
+
+private fun isClaimed(
+    achievement: AchievementDefinition,
+    totals: Map<AchievementMetric, Int>,
+    store: AchievementStore,
+    previewMode: Boolean
+): Boolean = if (previewMode) isEligible(achievement, totals, store, true) else store.isClaimed(achievement.id)
 
 private fun formatNumber(value: Int): String = String.format(Locale.KOREA, "%,d", value)
 
@@ -308,7 +361,9 @@ private fun AchievementItem(
     item: AchievementDefinition,
     value: Int,
     unlocked: Boolean,
-    onClick: () -> Unit
+    claimable: Boolean,
+    onClick: () -> Unit,
+    onClaim: () -> Unit
 ) {
     val shownProgress = value.coerceAtMost(item.target).coerceAtLeast(0)
     Row(
@@ -355,14 +410,27 @@ private fun AchievementItem(
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (unlocked) {
-                    AchievementSprite(
+                when {
+                    unlocked -> AchievementSprite(
                         R.drawable.ach_done_label,
                         Modifier.width(69.dp).height(25.dp),
                         "획득 완료"
                     )
-                } else {
-                    AchievementSprite(
+                    claimable -> Box(
+                        modifier = Modifier
+                            .width(75.dp).height(26.dp)
+                            .background(Color(0xFFF2B6AD), RoundedCornerShape(6.dp))
+                            .border(2.dp, Color(0xFF92554B), RoundedCornerShape(6.dp))
+                            .clickable(onClick = onClaim),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "획득하기", color = Color(0xFF66382D),
+                            fontSize = 11.sp, fontWeight = FontWeight.Black,
+                            maxLines = 1
+                        )
+                    }
+                    else -> AchievementSprite(
                         R.drawable.ach_lock,
                         Modifier.size(23.dp),
                         "잠긴 업적"
@@ -408,10 +476,11 @@ private fun AchievementGroup(
     totals: Map<AchievementMetric, Int>,
     store: AchievementStore,
     previewMode: Boolean,
-    onSelect: (AchievementDefinition) -> Unit
+    onSelect: (AchievementDefinition) -> Unit,
+    onClaim: (AchievementDefinition) -> Unit
 ) {
     if (items.isEmpty()) return
-    val earnedCount = allItems.count { isUnlocked(it, totals, store, previewMode) }
+    val earnedCount = allItems.count { isClaimed(it, totals, store, previewMode) }
     Row(
         Modifier.fillMaxWidth().height(25.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -430,8 +499,11 @@ private fun AchievementGroup(
         AchievementItem(
             item = definition,
             value = progressOf(definition, totals),
-            unlocked = isUnlocked(definition, totals, store, previewMode),
-            onClick = { onSelect(definition) }
+            unlocked = isClaimed(definition, totals, store, previewMode),
+            claimable = isEligible(definition, totals, store, previewMode) &&
+                !isClaimed(definition, totals, store, previewMode),
+            onClick = { onSelect(definition) },
+            onClaim = { onClaim(definition) }
         )
         Spacer(Modifier.height(6.dp))
     }
@@ -448,15 +520,31 @@ fun AchievementScreen(
     val totals = if (previewMode) AchievementPreviewData.totals else store.readTotals()
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var selectedAchievement by remember { mutableStateOf<AchievementDefinition?>(null) }
+    var claimRevision by remember { mutableIntStateOf(0) }
+    var justClaimed by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(justClaimed) {
+        if (justClaimed != null) {
+            delay(2_100L)
+            justClaimed = null
+        }
+    }
 
-    val unlockedCount = AchievementCatalog.all.count { isUnlocked(it, totals, store, previewMode) }
+    fun claimAndCelebrate(definition: AchievementDefinition) {
+        if (!previewMode && store.claimAchievement(definition.id)) {
+            claimRevision += 1
+            justClaimed = "${definition.title} 획득!"
+            selectedAchievement = null
+        }
+    }
+
+    val unlockedCount = AchievementCatalog.all.count { isClaimed(it, totals, store, previewMode) }
     val missions = AchievementCatalog.missionAchievements.filter {
-        val unlocked = isUnlocked(it, totals, store, previewMode)
-        filter == 0 || (filter == 1 && unlocked) || (filter == 2 && !unlocked)
+        val claimed = isClaimed(it, totals, store, previewMode)
+        filter == 0 || (filter == 1 && claimed) || (filter == 2 && !claimed)
     }
     val detox = AchievementCatalog.detoxAchievements.filter {
-        val unlocked = isUnlocked(it, totals, store, previewMode)
-        filter == 0 || (filter == 1 && unlocked) || (filter == 2 && !unlocked)
+        val claimed = isClaimed(it, totals, store, previewMode)
+        filter == 0 || (filter == 1 && claimed) || (filter == 2 && !claimed)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -508,7 +596,8 @@ fun AchievementScreen(
                             allItems = AchievementCatalog.missionAchievements,
                             items = missions,
                             totals = totals, store = store, previewMode = previewMode,
-                            onSelect = { selectedAchievement = it }
+                            onSelect = { selectedAchievement = it },
+                            onClaim = { claimAndCelebrate(it) }
                         )
                         if (missions.isNotEmpty() && detox.isNotEmpty()) {
                             Spacer(Modifier.height(5.dp))
@@ -518,7 +607,8 @@ fun AchievementScreen(
                             allItems = AchievementCatalog.detoxAchievements,
                             items = detox,
                             totals = totals, store = store, previewMode = previewMode,
-                            onSelect = { selectedAchievement = it }
+                            onSelect = { selectedAchievement = it },
+                            onClaim = { claimAndCelebrate(it) }
                         )
                         if (missions.isEmpty() && detox.isEmpty()) {
                             Box(Modifier.fillMaxWidth().padding(vertical = 25.dp), contentAlignment = Alignment.Center) {
@@ -547,13 +637,27 @@ fun AchievementScreen(
             }
         }
 
+        justClaimed?.let { message ->
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .safeDrawingPadding()
+                    .padding(bottom = 28.dp)
+                    .achievementNineSlice(R.drawable.ach_tab_selected, 18.dp, 9.dp)
+                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(message, fontSize = 14.sp, fontWeight = FontWeight.Black, color = Ink)
+            }
+        }
         selectedAchievement?.let { definition ->
             AchievementInfoDialog(
                 item = definition,
                 value = progressOf(definition, totals),
-                unlocked = isUnlocked(definition, totals, store, previewMode),
-                unlockedAt = if (previewMode) 0L else store.getUnlockedAt(definition.id),
+                unlocked = isClaimed(definition, totals, store, previewMode),
+                eligible = isEligible(definition, totals, store, previewMode),
+                unlockedAt = if (previewMode) 0L else store.claimedAt(definition.id),
                 previewMode = previewMode,
+                onClaim = { claimAndCelebrate(definition) },
                 onClose = { selectedAchievement = null }
             )
         }
@@ -565,8 +669,10 @@ private fun AchievementInfoDialog(
     item: AchievementDefinition,
     value: Int,
     unlocked: Boolean,
+    eligible: Boolean,
     unlockedAt: Long,
     previewMode: Boolean,
+    onClaim: () -> Unit,
     onClose: () -> Unit
 ) {
     Dialog(onDismissRequest = onClose) {
@@ -594,7 +700,11 @@ private fun AchievementInfoDialog(
                 PixelProgress(value, item.target, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    if (unlocked) "획득 완료" else "${formatNumber(value)} / ${formatNumber(item.target)} ${item.unit}",
+                    when {
+                        unlocked -> "획득 완료"
+                        eligible -> "달성 완료 · 수령 대기"
+                        else -> "${formatNumber(value)} / ${formatNumber(item.target)} ${item.unit}"
+                    },
                     fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ink
                 )
                 if (unlocked) {
@@ -612,10 +722,13 @@ private fun AchievementInfoDialog(
                 Box(
                     Modifier.width(132.dp).height(42.dp)
                         .achievementNineSlice(R.drawable.ach_tab_selected, 18.dp, 9.dp)
-                        .clickable(onClick = onClose),
+                        .clickable(onClick = if (eligible && !unlocked && !previewMode) onClaim else onClose),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("확인", fontSize = 13.sp, color = Ink, fontWeight = FontWeight.Black)
+                    Text(
+                        if (eligible && !unlocked && !previewMode) "획득하기" else "확인",
+                        fontSize = 13.sp, color = Ink, fontWeight = FontWeight.Black
+                    )
                 }
             }
             AchievementSprite(

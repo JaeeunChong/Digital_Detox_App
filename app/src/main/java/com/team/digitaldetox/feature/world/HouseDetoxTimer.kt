@@ -40,6 +40,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.team.digitaldetox.R
 import com.team.digitaldetox.feature.focus.FocusSessionGate
+import com.team.digitaldetox.feature.activity.data.AllowedApps
+import com.team.digitaldetox.feature.activity.data.UsageStatsAppUsageSource
 import com.team.digitaldetox.feature.usage.DetoxRewardStore
 import com.team.digitaldetox.feature.usage.SleepScheduleRepository
 import java.text.SimpleDateFormat
@@ -52,8 +54,8 @@ private val TimerGreen = Color(0xFF62852E)
 private val TimerGreenButton = Color(0xFFD2EB84)
 private val TimerRedButton = Color(0xFFFF8C89)
 private const val DefaultDurationMillis = 0L
-private const val MaxRewardLeaves = 300
-private const val DailyRewardLimit = 900
+private const val MaxRewardLeaves = 200
+private const val DailyRewardLimit = 600
 private const val MinimumDurationMillis = 30 * 60 * 1000L
 private const val DurationStepMillis = 1 * 60 * 1000L
 private const val MinimumFocusedMillis = 10 * 60 * 1000L
@@ -82,14 +84,14 @@ internal fun cappedHouseTimerReward(requested: Int, alreadyPaidToday: Int): Int 
  */
 /**
  * 설정은 30분 이상/1분 단위이며 실제 집중을 최소 10분 유지해야 보상을 받습니다.
- * 자격을 충족하면 설정 시간에 대한 성공률에 따라 0~300개를 계산합니다.
+ * 자격을 충족하면 설정 시간에 대한 성공률에 따라 0~200개를 계산합니다.
  * 일시정지 시간은 실제 집중 시간으로 인정하지 않습니다.
  */
 internal fun houseTimerRewardLeaves(durationMillis: Long, focusedMillis: Long): Int {
     if (!isValidHouseTimerDuration(durationMillis)) return 0
     val focused = focusedMillis.coerceIn(0L, durationMillis)
     if (focused < MinimumFocusedMillis) return 0
-    // 반올림. 50% = 150, 100% = 300이며 설정 시간의 길이는 무관합니다.
+    // 반올림. 50% = 100, 100% = 200이며 설정 시간의 길이는 무관합니다.
     return ((focused * MaxRewardLeaves + durationMillis / 2L) / durationMillis)
         .toInt().coerceIn(0, MaxRewardLeaves)
 }
@@ -110,8 +112,39 @@ class HouseDetoxTimerState(context: Context) {
     private val focusGate = FocusSessionGate(appContext)
     private val rewardStore = DetoxRewardStore(appContext)
     private val scheduleRepository = SleepScheduleRepository(appContext)
+    private val usageSource = UsageStatsAppUsageSource(appContext)
+
+    /** Usage Access is essential: without it OFFON cannot detect unapproved apps. */
+    val canMonitorApps: Boolean get() = usageSource.canCheck
+    private val allowedAppsPreferences = appContext.getSharedPreferences(
+        "offon_allowed_apps", Context.MODE_PRIVATE
+    )
+    // Latest time checked against UsageStats. Persisted across process death.
+    private var checkedAppsUntilMillis = preferences.getLong("checked_apps_until_v1", 0L)
+    var completionSerial by mutableIntStateOf(0)
+        private set
+    var lastFinishWasSuccess by mutableStateOf(false)
+        private set
+    var lastFinishWasBlocked by mutableStateOf(false)
+        private set
+    // The payout from the latest ended session, before any older pending reward is settled.
+    var lastSessionCalculatedLeaves by mutableIntStateOf(0)
+        private set
+    private var lastFinishedRewardId: Long = 0L
+    var lastClaimedRewardWasLatest by mutableStateOf(false)
+        private set
 
     companion object {
+        @Volatile private var sharedInstance: HouseDetoxTimerState? = null
+
+        /** One timer object shared by the village UI and the local debug dashboard. */
+        fun shared(context: Context): HouseDetoxTimerState =
+            sharedInstance ?: synchronized(this) {
+                sharedInstance ?: HouseDetoxTimerState(context.applicationContext).also {
+                    sharedInstance = it
+                }
+            }
+
         const val MaxPauseMillis = 10 * 60 * 1000L
         private const val VillageLastClaimedKey = "house_timer_last_reward_id"
     }
@@ -130,6 +163,8 @@ class HouseDetoxTimerState(context: Context) {
 
     private var finishAtMillis = preferences.getLong("finish_at", 0L)
     private var bedtimeAtMillis = preferences.getLong("bedtime_at", Long.MAX_VALUE)
+    // A one-session exception: never change the user's saved sleep schedule or mission lock.
+    private var sleepExceptionForThisSession = preferences.getBoolean("sleep_exception_session_v1", false)
     private var pauseStartedAtMillis = preferences.getLong("pause_started_at", 0L)
     private var accumulatedPauseMillis = preferences.getLong("pause_accumulated", 0L)
         .coerceIn(0L, MaxPauseMillis)
@@ -184,6 +219,21 @@ class HouseDetoxTimerState(context: Context) {
         private set
     var info by mutableStateOf("")
         private set
+
+    // A one-time interruption notice survives process death and is acknowledged explicitly.
+    // Keep it separate from timer 'info', which may be overwritten when a reward is claimed.
+    var pendingBlockedNotice by mutableStateOf(
+        preferences.getString("pending_blocked_notice_v1", null)
+    )
+        private set
+
+    fun acknowledgeBlockedNotice() {
+        if (pendingBlockedNotice == null) return
+        // Clear the durable marker before hiding the popup, so it does not reappear on restart.
+        if (preferences.edit().remove("pending_blocked_notice_v1").commit()) {
+            pendingBlockedNotice = null
+        }
+    }
 
     var lastRewardLeaves by mutableIntStateOf(preferences.getInt("last_reward_leaves", 0))
         private set
@@ -266,6 +316,12 @@ class HouseDetoxTimerState(context: Context) {
             .putLong("remaining", remainingMillis)
             .putLong("finish_at", finishAtMillis)
             .putLong("bedtime_at", bedtimeAtMillis)
+            .putBoolean("sleep_exception_session_v1", sleepExceptionForThisSession)
+            .putLong("checked_apps_until_v1", checkedAppsUntilMillis)
+            .apply {
+                if (pendingBlockedNotice == null) remove("pending_blocked_notice_v1")
+                else putString("pending_blocked_notice_v1", pendingBlockedNotice)
+            }
             .putLong("pause_started_at", pauseStartedAtMillis)
             .putLong("pause_accumulated", accumulatedPauseMillis)
             .putLong("running_anchor_elapsed_v1", runningAnchorElapsed)
@@ -313,10 +369,27 @@ class HouseDetoxTimerState(context: Context) {
         persist()
     }
 
-    fun start() {
+    /** Show a one-time choice before starting/resuming a house timer during sleep. */
+    fun needsSleepException(): Boolean {
+        if (isRunning || sleepExceptionForThisSession) return false
+        if (!sessionActive && !isValidHouseTimerDuration(selectedMillis)) return false
+        val now = System.currentTimeMillis()
+        val schedule = scheduleRepository.getSchedule()
+        if (schedule.bedHour == schedule.wakeHour && schedule.bedMinute == schedule.wakeMinute) return false
+        if (schedule.isSleeping(now)) return true
+        val duration = if (sessionActive) remainingMillis else selectedMillis
+        // Long addition stays safe here: the maximum allowed duration is only 24 hours.
+        return schedule.nextBedtimeAfter(now) <= now + duration
+    }
+
+    fun start(allowSleepException: Boolean = false) {
         synchronized(FocusSessionGate.LOCK) {
             tick()
             if (isRunning) return
+            if (!usageSource.canCheck) {
+                info = "앱 사용을 감지하려면 '사용 정보 접근' 권한이 필요해요. 안내를 눌러 설정해 주세요."
+                return
+            }
             if (focusGate.missionActive() || focusGate.legacyActive()) {
                 info = "다른 집중 타이머가 진행 중이에요. 종료한 뒤 디톡스를 시작해 주세요."
                 return
@@ -328,10 +401,12 @@ class HouseDetoxTimerState(context: Context) {
             val now = System.currentTimeMillis()
             val nowElapsed = SystemClock.elapsedRealtime()
             val schedule = scheduleRepository.getSchedule()
-            if (schedule.isSleeping(now)) {
-                info = "취침 시간에는 시작할 수 없어요."
+            if (needsSleepException() && !allowSleepException) {
+                info = "취침시간과 겹쳐요. 이번 디톡스만 허용할지 선택해 주세요."
                 return
             }
+            // Consent is for this house session only; it does NOT unlock missions.
+            if (allowSleepException && needsSleepException()) sleepExceptionForThisSession = true
             if (isPaused) {
                 val added = (nowElapsed - pauseAnchorElapsed).coerceAtLeast(0L)
                 accumulatedPauseMillis = (accumulatedPauseMillis + added).coerceAtMost(MaxPauseMillis)
@@ -350,6 +425,7 @@ class HouseDetoxTimerState(context: Context) {
             pauseRemainingMillis = (MaxPauseMillis - accumulatedPauseMillis).coerceAtLeast(0L)
             isRunning = true
             sessionActive = true
+            checkedAppsUntilMillis = now
             runningAnchorElapsed = nowElapsed
             runningAnchorWall = now
             runningAnchorRemaining = remainingMillis
@@ -357,10 +433,10 @@ class HouseDetoxTimerState(context: Context) {
             pauseAnchorWall = 0L
             sessionBootCount = bootCount()
             finishAtMillis = now + remainingMillis
-            bedtimeAtMillis = if (
+            bedtimeAtMillis = if (sleepExceptionForThisSession || (
                 schedule.bedHour == schedule.wakeHour &&
                 schedule.bedMinute == schedule.wakeMinute
-            ) Long.MAX_VALUE else schedule.nextBedtimeAfter(now)
+            )) Long.MAX_VALUE else schedule.nextBedtimeAfter(now)
             info = "디지털 디톡스 진행 중"
             persist()
         }
@@ -393,11 +469,22 @@ class HouseDetoxTimerState(context: Context) {
         finishSession("사용자가 타이머를 종료했어요.")
     }
 
-    private fun finishSession(message: String, endedAtMillis: Long = System.currentTimeMillis()) {
+    private fun finishSession(
+        message: String,
+        endedAtMillis: Long = System.currentTimeMillis(),
+        rewardAllowed: Boolean = true
+    ) {
         val wasActive = sessionActive
         val duration = selectedMillis
         val focused = if (wasActive) (duration - remainingMillis).coerceIn(0L, duration) else 0L
-        val payout = houseTimerRewardLeaves(duration, focused)
+        // A forbidden-app interruption never awards time or currency.
+        val payout = if (rewardAllowed && focused >= MinimumFocusedMillis) {
+            houseTimerRewardLeaves(duration, focused)
+        } else 0
+        if (wasActive) {
+            lastSessionCalculatedLeaves = payout
+            lastFinishedRewardId = 0L
+        }
         val percent = if (duration > 0L && wasActive) {
             ((focused * 100L + duration / 2L) / duration).toInt().coerceIn(0, 100)
         } else 0
@@ -408,6 +495,7 @@ class HouseDetoxTimerState(context: Context) {
             lastSuccessPercent = percent
             if (payout > 0) {
                 rewardSerial += 1L
+                lastFinishedRewardId = rewardSerial
                 pendingRewards.add(
                     PendingHouseReward(rewardSerial, payout, timerRewardDay(endedAtMillis))
                 )
@@ -419,8 +507,10 @@ class HouseDetoxTimerState(context: Context) {
         isRunning = false
         isPaused = false
         sessionActive = false
+        sleepExceptionForThisSession = false
         originLandIndex = 0
         requestedLandIndex = 0
+        checkedAppsUntilMillis = 0L
         selectedMillis = 0L
         remainingMillis = 0L
         finishAtMillis = 0L
@@ -429,12 +519,20 @@ class HouseDetoxTimerState(context: Context) {
         accumulatedPauseMillis = 0L
         pauseRemainingMillis = MaxPauseMillis
         clearTimeAnchors()
-        info = if (!wasActive) message else if (focused < MinimumFocusedMillis) {
+        // Interrupted sessions do not grant rewards. Keep the reason until the user
+        // acknowledges it on returning to the village, even after process restart.
+        if (wasActive && !rewardAllowed) pendingBlockedNotice = message
+        info = if (!wasActive || !rewardAllowed) message else if (focused < MinimumFocusedMillis) {
             "$message 실제 집중 10분 미만 · 보상 0개"
         } else {
             "$message 성공률 $percent% · 일일 한도 적용 전 +$payout"
         }
         persist(synchronous = true)
+        if (wasActive) {
+            lastFinishWasSuccess = rewardAllowed && message.startsWith("디톡스를 완료")
+            lastFinishWasBlocked = !rewardAllowed
+            completionSerial += 1
+        }
         flushEligibleCredits()
     }
 
@@ -454,10 +552,10 @@ class HouseDetoxTimerState(context: Context) {
     }
 
     /**
-     * 종료 당시 현지 날짜에 해당하는 하루 900개 한도를 적용합니다.
+     * 종료 당시 현지 날짜에 해당하는 하루 600개 한도를 적용합니다.
      * 마을 상태·날짜별 지급액·마지막 지급 ID를 한 번의 commit()으로 기록하므로
      * 앱을 껐다 켜거나 매 프레임 확인해도 동일 보상이 중복 지급되지 않습니다.
-     * 900개에 도달하면 실제 지급액 0으로 정산하고 타이머 자체는 계속 사용할 수 있습니다.
+     * 600개에 도달하면 실제 지급액 0으로 정산하고 타이머 자체는 계속 사용할 수 있습니다.
      */
     fun claimRewardToVillage(state: VillageState): Pair<VillageState, Int>? {
         val reward = pendingRewards.firstOrNull() ?: return null
@@ -465,7 +563,7 @@ class HouseDetoxTimerState(context: Context) {
         // village balance under the same transaction lock as mission and shop writes.
         val result = VillageStore(appContext).grantHouseReward(
             id = reward.id,
-            requested = reward.leaves,
+            requested = reward.leaves.coerceIn(0, MaxRewardLeaves),
             day = reward.day,
             dailyLimit = DailyRewardLimit
         )
@@ -479,10 +577,11 @@ class HouseDetoxTimerState(context: Context) {
             return null
         }
         val (updated, actualGranted) = result
+        lastClaimedRewardWasLatest = reward.id == lastFinishedRewardId && lastFinishedRewardId > 0L
         pendingRewards.removeAt(0)
         lastRewardLeaves = actualGranted
         info = if (actualGranted == 0) {
-            "오늘의 디톡스 재화 보상 한도(900개)에 도달했어요."
+            "오늘의 디톡스 재화 보상 한도(600개)에 도달했어요."
         } else if (actualGranted < reward.leaves) {
             "일일 한도 적용: 나뭇잎 +${actualGranted}개"
         } else {
@@ -492,8 +591,72 @@ class HouseDetoxTimerState(context: Context) {
         return updated to actualGranted
     }
 
-    fun tick() {
+    /** Apply the same allowed-app policy as the mission timer on resume or foreground ticks. */
+    private fun stopIfBlockedApp(force: Boolean): Boolean {
+        if (!isRunning) return false
+        if (!usageSource.canCheck) {
+            finishSession("사용 정보 접근 권한이 해제되어 디톡스가 종료됐어요. 보상 0개", rewardAllowed = false)
+            return true
+        }
+        val now = System.currentTimeMillis()
+        val since = checkedAppsUntilMillis
+        if (since <= 0L) {
+            checkedAppsUntilMillis = now
+            persist()
+            return false
+        }
+        if (now <= since || (!force && now - since < 3_000L)) return false
+        val selected = allowedAppsPreferences.getString("selected_keys", null)
+        val keys = selected?.split(",")?.map { it.trim() }
+            ?.filter { it in AllowedApps.labels.keys }?.toSet()
+            ?: AllowedApps.DEFAULT_KEYS
+        val forbidden = runCatching {
+            usageSource.foregroundPackagesBetween(since, now)
+                .firstOrNull { !AllowedApps.isAllowed(it, keys, appContext.packageName) }
+        }.getOrNull()
+        if (forbidden != null) {
+            finishSession("허용되지 않은 앱을 사용해 디톡스가 종료됐어요. 보상 0개", rewardAllowed = false)
+            return true
+        }
+        checkedAppsUntilMillis = (now - 2_000L).coerceAtLeast(since)
+        persist()
+        return false
+    }
+
+    /** Debug-build-only virtual time advance. Never changes the phone clock. */
+    fun debugAdvanceMinutes(minutes: Int): Boolean {
+        if ((appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return false
+        if (minutes !in 1..1440) return false
+        tick(forceAppCheck = true)
+        if (!sessionActive) return false
+        val delta = minutes.toLong() * 60_000L
+        if (isPaused) {
+            accumulatedPauseMillis = (accumulatedPauseMillis + delta).coerceAtMost(MaxPauseMillis)
+            pauseAnchorElapsed = SystemClock.elapsedRealtime()
+            pauseAnchorWall = System.currentTimeMillis()
+            pauseStartedAtMillis = pauseAnchorWall
+            pauseRemainingMillis = (MaxPauseMillis - accumulatedPauseMillis).coerceAtLeast(0L)
+            if (pauseRemainingMillis == 0L) {
+                finishSession("일시정지 누적 10분으로 종료됐어요.")
+            } else persist(synchronous = true)
+            return true
+        }
+        if (!isRunning) return false
+        val advanced = minOf(delta, remainingMillis)
+        remainingMillis -= advanced
+        runningAnchorElapsed = SystemClock.elapsedRealtime()
+        runningAnchorWall = System.currentTimeMillis()
+        runningAnchorRemaining = remainingMillis
+        finishAtMillis = runningAnchorWall + remainingMillis
+        if (remainingMillis == 0L) {
+            finishSession("디톡스를 완료했어요!", endedAtMillis = runningAnchorWall)
+        } else persist(synchronous = true)
+        return true
+    }
+
+    fun tick(forceAppCheck: Boolean = false) {
         if (!sessionActive) return
+        if (stopIfBlockedApp(forceAppCheck)) return
         val nowElapsed = SystemClock.elapsedRealtime()
         if (bootChanged(nowElapsed)) {
             // A restarted phone has a new elapsedRealtime origin. No unverified time is credited.
@@ -597,9 +760,11 @@ private fun TimerSprite(
 /** 사용자 제공 픽셀아트 PNG로 조합한 디톡스 팝업. */
 @Composable
 fun HouseDetoxTimerPopup(state: HouseDetoxTimerState, onClose: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var showTimeEditor by remember { mutableStateOf(false) }
     var showStopConfirm by remember { mutableStateOf(false) }
     var previouslyActive by remember { mutableStateOf(state.sessionActive) }
+    var showSleepExceptionConfirm by remember { mutableStateOf(false) }
 
     // 정상 종료, 수동 종료, 일시정지 10분 만료 시 팝업도 함께 닫습니다.
     LaunchedEffect(state.sessionActive) {
@@ -641,8 +806,9 @@ fun HouseDetoxTimerPopup(state: HouseDetoxTimerState, onClose: () -> Unit) {
                     .size(26.dp)
                     .background(TimerPaper, RoundedCornerShape(7.dp))
                     .border(2.dp, TimerInk, RoundedCornerShape(7.dp))
-                    .clickable(enabled = !state.isRunning, onClick = onClose)
-                    .alpha(if (state.isRunning) 0.42f else 1f),
+                    // Once a session starts, it must stay on screen until End or completion.
+                    .alpha(if (state.isRunning) 0.42f else 1f)
+                    .clickable(enabled = !state.isRunning, onClick = onClose),
                 contentAlignment = Alignment.Center
             ) {
                 Text("×", color = TimerInk, fontSize = 19.sp, fontWeight = FontWeight.Black)
@@ -687,14 +853,22 @@ fun HouseDetoxTimerPopup(state: HouseDetoxTimerState, onClose: () -> Unit) {
                 Text(
                     text = when {
                         state.isPaused -> "일시정지 제한 남은 시간 ${state.displayPauseRemaining()}"
+                        !state.canMonitorApps -> "사용 정보 접근 권한 필요 · 여기를 눌러 설정"
                         state.isRunning -> "디톡스 진행 중"
                         state.info.isNotBlank() -> state.info
                         else -> "시간을 눌러 직접 설정하세요"
                     },
                     modifier = Modifier.fillMaxWidth()
                         .padding(start = 72.dp, top = 0.dp)
-                        .offset(y = (-3).dp),
-                    color = TimerInk,
+                        .offset(y = (-3).dp)
+                        .clickable(enabled = !state.canMonitorApps) {
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                                )
+                            }
+                        },
+                    color = if (!state.canMonitorApps) Color(0xFF9F483C) else TimerInk,
                     // 시간 미설정 안내만 기존 13sp에서 15sp로 확대합니다.
                     fontSize = if (state.info.startsWith("먼저 30분 이상")) 15.sp else 13.sp,
                     lineHeight = if (state.info.startsWith("먼저 30분 이상")) 17.sp else 13.sp,
@@ -714,7 +888,10 @@ fun HouseDetoxTimerPopup(state: HouseDetoxTimerState, onClose: () -> Unit) {
                 TimerSprite(
                     R.drawable.house_timer_btn_start,
                     Modifier.weight(1f).height(34.dp)
-                        .clickable(enabled = !state.isRunning) { state.start() },
+                        .clickable(enabled = !state.isRunning) {
+                            if (state.needsSleepException()) showSleepExceptionConfirm = true
+                            else state.start()
+                        },
                     "시작 또는 이어하기"
                 )
                 TimerSprite(
@@ -743,6 +920,31 @@ fun HouseDetoxTimerPopup(state: HouseDetoxTimerState, onClose: () -> Unit) {
                 showTimeEditor = false
             }
         )
+    }
+    if (showSleepExceptionConfirm) {
+        HouseTimerPixelDialog(
+            title = "취침시간 예외",
+            onDismiss = { showSleepExceptionConfirm = false }
+        ) {
+            // Equal flexible space above and below the explanation keeps the content
+            // centered in the existing pixel panel without changing other dialogs.
+            Spacer(Modifier.weight(1f))
+            Text(
+                "취침시간과 겹칩니다.\n이번 디톡스에 한해 잠금을 허용할까요?",
+                color = TimerInk, fontSize = 15.sp, lineHeight = 20.sp,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TimerPixelButton("취소", TimerPaper, Modifier.weight(1f)) {
+                    showSleepExceptionConfirm = false
+                }
+                TimerPixelButton("이번만 허용", TimerGreenButton, Modifier.weight(1f)) {
+                    showSleepExceptionConfirm = false
+                    state.start(allowSleepException = true)
+                }
+            }
+        }
     }
     if (showStopConfirm) {
         HouseTimerStopConfirm(
@@ -876,7 +1078,7 @@ private fun HouseTimerStopConfirm(onDismiss: () -> Unit, onStop: () -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "10분 이상 집중했다면 성공률에 따라 \n 최대 300개를 받아요. (하루 최대 900개)",
+            "10분 이상 집중했다면 성공률에 따라 \n 최대 200개를 받아요. (하루 최대 600개)",
             color = TimerInk,
             fontSize = 13.sp,
             textAlign = TextAlign.Center,

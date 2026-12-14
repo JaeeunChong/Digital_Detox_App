@@ -68,7 +68,11 @@ fun AppNavGraph() {
         composable("start") {
             StartScreen(
                 onStart = {
-                    navController.navigate("onboarding/sleep") {
+                    // Only first-time users run onboarding. A returning user keeps their
+                    // nickname, character, sleep schedule and allowed-app selections.
+                    val hasProfile = profilePreferences.getString("nickname", "")
+                        ?.isNotBlank() == true && profilePreferences.contains("character")
+                    navController.navigate(if (hasProfile) "world" else "onboarding/sleep") {
                         popUpTo("start") { inclusive = true }
                         launchSingleTop = true
                     }
