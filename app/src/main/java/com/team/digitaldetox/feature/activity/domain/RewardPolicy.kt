@@ -22,12 +22,18 @@ data class RewardPolicy(
     val customMinMinutes: Int = 5,
     val customMaxMinutes: Int = 180,
     val customMinuteStep: Int = 1,
-    val customBigStep: Int = 5
+    val customBigStep: Int = 5,
+    /**
+     * '완료' 버튼을 누를 수 있는 최소 진행 시간(분). (회의 결정: 5분)
+     * 바로 완료를 눌러 보상만 받는 것을 막기 위한 값입니다. 목표 시간이 이보다 짧으면 목표 시간을 씁니다.
+     */
+    val minCompleteMinutes: Int = 5
 ) {
     init {
         require(expMin in 0..expMax)
         require(coinSpread in 0..coinBase)
         require(stepGoal > 0)
+        require(minCompleteMinutes >= 1)
         require(customMinuteStep > 0 && customBigStep > 0 && customMinMinutes in 1..customMaxMinutes)
     }
 

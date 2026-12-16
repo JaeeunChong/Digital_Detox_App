@@ -332,20 +332,22 @@ class ActivityController(
         return state()
     }
 
-    /** 일시정지: 지금까지 흐른 시간을 쌓아 두고 멈춥니다. 멈춘 동안은 진행 시간에 들어가지 않습니다. */
-    fun pauseTimer(): ActivityUiState {
-        checkAllowedApps().let { if (it.page !is ActivityPage.Running) return it }
+    /** '완료'를 누를 수 있는 진행 시간(ms): [RewardPolicy.minCompleteMinutes]분, 목표가 더 짧으면 목표 시간 */
+    fun completeAvailableAtMillis(mission: Mission): Long =
+        minOf(policy.minCompleteMinutes, mission.targetMinutes) * FocusTimerJudge.MILLIS_PER_MINUTE
+
+    /**
+     * '완료' 버튼 (회의 결정): 목표 시간 전이라도 5분 이상 했으면 미션 성공으로 끝냅니다.
+     * 보상은 목표 시간을 채웠을 때와 같고, 기록에는 실제로 한 시간(분)이 남습니다.
+     * 끝내기 전에 허용 앱을 한 번 더 확인합니다.
+     */
+    fun completeMission(): ActivityUiState {
         val running = page as? ActivityPage.Running ?: return state()
-        val resumedAt = running.resumedAtElapsedMillis ?: return state()
-        setRunning(
-            running.copy(
-                accumulatedMillis = running.accumulatedMillis +
-                        (clock.elapsedRealtimeMillis() - resumedAt).coerceAtLeast(0L),
-                resumedAtElapsedMillis = null,
-                appCheckedUntilMillis = null
-            )
-        )
-        return state()
+        checkAllowedApps().let { if (it.page !is ActivityPage.Running) return it }
+        if (elapsedMillis() < completeAvailableAtMillis(running.mission)) {
+            return state(notice = "${policy.minCompleteMinutes}분이 지나야 완료할 수 있어요.")
+        }
+        return finish(MissionOutcome.SUCCESS, null)
     }
 
     /** 진행 시간이 0이면 기록 없이 타이머를 닫습니다. 진행 시간이 있으면 화면이 '그만둘까요?' 창을 띄웁니다. */

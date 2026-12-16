@@ -45,7 +45,8 @@ import kotlin.math.sin
 
 /**
  * 타이머 창 (Figma '타이머' 팝업).
- * 처음에는 멈춘 상태로 열리고 '시작'을 눌러야 시간이 흐릅니다. 일시정지한 시간은 진행 시간에 들어가지 않습니다.
+ * 처음에는 멈춘 상태로 열리고 '시작'을 눌러야 시간이 흐릅니다. (회의 결정: 일시정지 없음)
+ * 5분이 지나면 '완료'로 목표 시간 전에도 성공 처리할 수 있습니다. 목표 시간을 채우면 자동으로 성공합니다.
  * 시간은 시작 시각(elapsedRealtime) 기준으로 계산하므로 화면 회전이나 잠시 홈 이동에도 틀어지지 않습니다.
  */
 @Composable
@@ -61,7 +62,8 @@ fun FocusTimerContent(
     elapsedMillis: () -> Long,
     isTargetReached: () -> Boolean,
     onStart: () -> Unit,
-    onPause: () -> Unit,
+    /** '완료' 버튼: 5분이 지나면 목표 전이라도 성공으로 끝냄 */
+    onComplete: () -> Unit,
     onClose: () -> Unit,
     onTargetReached: () -> Unit
 ) {
@@ -69,7 +71,7 @@ fun FocusTimerContent(
     var elapsed by remember { mutableLongStateOf(elapsedMillis()) }
     val currentOnTargetReached by rememberUpdatedState(onTargetReached)
 
-    // 시작·일시정지·계속으로 상태가 바뀔 때마다 다시 계산하고, 흐르는 동안에는 0.25초마다 갱신합니다.
+    // 시작·계속으로 상태가 바뀔 때마다 다시 계산하고, 흐르는 동안에는 0.25초마다 갱신합니다.
     LaunchedEffect(running) {
         elapsed = elapsedMillis()
         while (running.isTicking) {
@@ -143,11 +145,14 @@ fun FocusTimerContent(
         // 진행 막대
         PixelProgressBar(progress)
 
-        // 버튼 2개 (회의 결정: 초기화 없음)
-        // 왼쪽 버튼: 시작 전 = 시작 → 흐르는 중 = 종료 → 일시정지 중 = 계속 → (계속 누르면) 다시 종료
-        // 오른쪽 버튼: 일시정지 (흐르는 중에만 누를 수 있음)
+        // 버튼 2개 (회의 결정: 초기화·일시정지 없음)
+        // 왼쪽 버튼: 시작 전 = 시작 → 흐르는 중 = 종료
+        //   (휴대폰을 껐다 켜서 멈춘 채 돌아온 경우에만 '계속'이 나옴)
+        // 오른쪽 버튼: 완료 — 진행 5분이 지나야 누를 수 있음 (회의 결정: 바로 완료 악용 방지)
         // 종료 = X 와 같음: 진행 시간이 있으면 '그만둘까요?' 확인 창
         val notStarted = !running.isTicking && elapsed == 0L
+        val completeAtMillis = minOf(policy.minCompleteMinutes, mission.targetMinutes) * FocusTimerJudge.MILLIS_PER_MINUTE
+        val canComplete = !notStarted && elapsed >= completeAtMillis
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -164,8 +169,8 @@ fun FocusTimerContent(
                     GreenButton("계속", true, Modifier.fillMaxWidth(), onClick = onStart)
                 }
             }
-            ImageButton("mission_btn_pause", enabled = running.isTicking, modifier = Modifier.weight(1f), onClick = onPause) {
-                PaperButton("일시정지", Modifier.fillMaxWidth(), enabled = running.isTicking, onClick = onPause)
+            ImageButton("mission_btn_complete", enabled = canComplete, modifier = Modifier.weight(1f), onClick = onComplete) {
+                GreenButton("완료", canComplete, Modifier.fillMaxWidth(), onClick = onComplete)
             }
         }
 
@@ -174,9 +179,13 @@ fun FocusTimerContent(
             modifier = Modifier.fillMaxWidth(),
             color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
         )
+        val completeMinutes = completeAtMillis / FocusTimerJudge.MILLIS_PER_MINUTE
         Text(
-            if (notStarted) "'시작'을 누르면 타이머가 시작돼요."
-            else "목표 시간을 채우면 경험치(${policy.expMin}~${policy.expMax})와 재화(~${policy.coinBase})를 받아요.\n중간에 그만두면 보상이 없어요.",
+            when {
+                notStarted -> "'시작'을 누르면 타이머가 시작돼요.\n${completeMinutes}분이 지나면 '완료'를 누를 수 있어요."
+                !canComplete -> "${formatMillis(completeAtMillis - elapsed)} 뒤부터 '완료'를 누를 수 있어요.\n'종료'로 그만두면 보상이 없어요."
+                else -> "다 했으면 '완료'를 눌러 주세요. 목표 시간을 채우면 자동으로 완료돼요.\n완료하면 경험치(${policy.expMin}~${policy.expMax})와 재화(~${policy.coinBase})를 받아요."
+            },
             modifier = Modifier.fillMaxWidth(),
             color = HintInk, fontSize = 13.sp, textAlign = TextAlign.Center
         )
@@ -191,7 +200,7 @@ fun FocusTimerContent(
                 color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold
             )
             Text(
-                "다른 앱을 쓰면 미션이 '다른 앱 사용'으로 끝나고 보상이 없어요. (일시정지 중에는 괜찮아요)",
+                "다른 앱을 쓰면 미션이 '다른 앱 사용'으로 끝나고 보상이 없어요.",
                 color = HintInk, fontSize = 12.sp
             )
             if (!canCheckApps) {
